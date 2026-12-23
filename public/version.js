@@ -9,7 +9,7 @@ function pintarPie(p) {
   p.hidden = !sistema;
   if (sistema) p.replaceChildren(h('span', {}, `Versión ${sistema.version}`), hayNueva() ? h('strong', {}, `Hay una nueva: ${hayNueva()}`) : '');
 }
-/** Una sola consulta por visita; el servidor recuerda la respuesta de GitHub 30 minutos. */
+/** Al entrar se usa lo que el servidor recuerda; al abrir la ventana se vuelve a preguntar a GitHub. */
 let pedido;
 const cargar = () => (pedido ??= api('sistema').then(async (s) => { sistema = s; repintar(); nuevas = await api('sistema/nuevas'); repintar(); }).catch(() => { pedido = null; }));
 
@@ -43,6 +43,7 @@ export async function abrirVersion() {
   const caja = h('div', { className: 'avance-version' }), cuerpo = h('div', { className: 'novedades' }, h('p', { className: 'meta en-curso' }, giro(), 'Buscando versiones nuevas'));
   abrirDialogo('Versión y novedades', caja, cuerpo, h('div', { className: 'acciones' }, h('button', { type: 'button', onclick: () => dialogo.close() }, 'Cerrar')));
   await cargar();
+  if (sistema) { nuevas = await api('sistema/nuevas?ahora=1').catch(() => nuevas); repintar(); }
   if (!cuerpo.isConnected) return;
   if (!sistema) return cuerpo.replaceChildren(h('p', { className: 'franja' }, 'Reinicie el servidor de Marketa para ver la versión y las actualizaciones.'));
   const l = nuevas?.nuevas ?? [], instaladas = sistema.cambios, hay = l.length > 0;

@@ -8,10 +8,12 @@ Cada versión publicada toma sus notas de este archivo. La web las muestra en «
 - Plan se puede ver como calendario, igual que Eventos, con las propuestas de las últimas semanas planificadas
 - Usuarios con roles (Administrador, Editor, Redactor y Solo lectura) y permisos que se ajustan por persona
 - Auditoría: cada ingreso, publicación y cambio, con quién lo hizo, cuándo y desde qué IP
+- Resultados muestra lo que Buffer mide en cada red: vistas, alcance e interacciones de los últimos 28 días, también de lo publicado fuera de Marketa. La IA lo usa al preparar el plan
 - Mi cuenta, al pie del menú: cambiar la contraseña y cerrar la sesión
 
 ### Cambios
 - La clave de acceso sigue sirviendo hasta que cree el primer usuario en Usuarios. Desde ese momento se entra con usuario y contraseña
+- «Ver versión y actualizar» vuelve a consultar GitHub al pulsarlo. Antes podía tardar 30 minutos en mostrar una versión recién publicada
 - `sudo marketa clave [usuario]` da una contraseña temporal a quien olvidó la suya
 
 ## 1.1.1 — 2026-12-23

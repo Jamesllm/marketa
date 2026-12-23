@@ -196,7 +196,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   const lanzarPlan = async (origen, { indicacion, siguiente } = {}) => {
     await exigirIA();
     const id = reservarPlan({ origen, siguiente });
-    enTrabajo('plan', () => generarPlan(id, { motor, indicacion }));
+    enTrabajo('plan', async () => { await medir(24, ['buffer']); return generarPlan(id, { motor, indicacion }); });
     return id;
   };
   const lanzarEventos = async () => { await exigirIA(); reservarBusqueda(); enTrabajo('eventos', () => buscarEventos({ motor })); };
@@ -519,7 +519,8 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   });
 
   // --- Analítica ---
-  app.get('/api/analitica', (req, res) => res.json(mediciones()));
+  // Buffer renueva sus métricas una vez al día: se leen al abrir la página si pasó un día, nunca en segundo plano.
+  app.get('/api/analitica', async (req, res) => { await medir(24, ['buffer']); res.json(mediciones()); });
   app.post('/api/analitica/actualizar', async (req, res) => { await actualizarTodo(); res.json(mediciones()); });
 
   // --- Calendario de eventos ---
@@ -559,7 +560,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   const probarGrupo = async (g) => anotarPrueba(g, await probarSinAnotar(g));
   const probarSinAnotar = async (g) => {
     if (['google', 'meta_ads'].includes(g)) return probarFuente(g);
-    if (g !== 'ia') { const r = await probar(g); if (r.ok && !g.startsWith('buffer') && g !== 'directus') medir(0).catch((e) => console.error('[métricas]', e.message)); return r; }
+    if (g !== 'ia') { const r = await probar(g); if (r.ok && g !== 'directus') medir(0, g.startsWith('buffer') ? ['buffer'] : undefined).catch((e) => console.error('[métricas]', e.message)); return r; }
     vistoEn = 0;
     const m = await estadoMotor();
     return { ok: m.listo, detalle: m.listo ? `La IA responde con el modelo ${motor.nombre}.` : m.detalle };
@@ -614,7 +615,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     }
   });
   app.get('/api/sistema', (req, res) => res.json({ version: VERSION, boton: conBoton(), servidor: EN_SERVIDOR, cambios: cambiosLocales }));
-  app.get('/api/sistema/nuevas', async (req, res) => res.json(await versionesNuevas()));
+  app.get('/api/sistema/nuevas', async (req, res) => res.json(await versionesNuevas(fetch, req.query.ahora === '1')));
   app.get('/api/sistema/actualizacion', soloAdmin, (req, res) => res.json({ ...estadoActualizacion(), version: VERSION }));
   app.post('/api/sistema/actualizar', (req, res) => {
     if (!conBoton()) throw fallo(409, 'El botón de actualizar no está activado. En el servidor ejecute: sudo marketa ui-update enable');

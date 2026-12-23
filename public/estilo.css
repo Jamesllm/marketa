@@ -384,6 +384,10 @@ select.corto{width:auto}
 .tabla .estados{display:flex;flex-wrap:wrap;gap:4px}
 .fuentes-datos{columns:2 560px;column-gap:16px}.fuente{break-inside:avoid;margin-bottom:16px}
 .fuentes-datos.vacias{columns:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px}.vacias .fuente{margin:0}
+.fuentes-datos.entera{columns:auto}
+.red{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.por-red td{vertical-align:middle}.por-red td:nth-child(2){width:45%}
+.barra-red{display:flex;align-items:center;gap:8px;flex:1}.barra-red i{height:8px;min-width:2px;border-radius:0 4px 4px 0;background:var(--acento)}.barra-red b{flex:none;font:500 13px/20px var(--mono);font-variant-numeric:tabular-nums}
+.elegir-red{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;border-top:1px solid var(--linea)}.elegir-red h3{font-size:14px;font-weight:500}
 .fuente>header{display:flex;justify-content:space-between;gap:16px;align-items:center;min-height:52px;padding:8px 20px}
 .fuente>header h2{display:flex;align-items:center;gap:10px}
 .fuente>header>span,.fuente>header a{font-size:13px;color:var(--tinta3)}
@@ -546,6 +550,8 @@ dialog h2{font-size:18px;line-height:24px}
   .tabla td[data-t]{display:flex;gap:12px;font-size:13px;text-align:left}
   .tabla td[data-t]::before{content:attr(data-t);flex:none;width:112px;font:400 13px/20px var(--sans);color:var(--tinta3)}
   .fuente>header{flex-direction:column;align-items:flex-start;gap:0;padding:12px 16px}.fuente>p{padding:0 16px 12px}
+  .por-red td:nth-child(2){width:auto}
+  .elegir-red{padding:16px}.elegir-red .modos{width:100%;overflow-x:auto}.elegir-red .modos button{flex:none}
   .cifras{grid-template-columns:1fr 1fr}.cifras div{padding:12px 16px;border-left:0}.cifras b{font-size:24px}
   .grupo>:not(.check){margin-left:0}
   .conexion summary{padding:0 16px}.ajustes .conexion form{padding:16px}

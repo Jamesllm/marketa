@@ -12,9 +12,9 @@ for (const f of ['imagen.png', 'video.mp4']) fs.writeFileSync(path.join(tmp, f),
 globalThis.setTimeout = ((real) => (f, ms, ...a) => real(f, Math.min(ms, 1), ...a))(setTimeout); // sin esperas reales
 const datos = { texto: 'Hola #IoT', alt: 'alt', carpeta: tmp, formato: 'imagen', titulo: 'Bombas <1>' };
 const canal = (service, id, mas = {}) => ({ id, name: id, displayName: `Cuenta ${id}`, service, type: 'page', isDisconnected: false, isLocked: false, ...mas });
-let canales2, claves, canales, creado, estados, envios, subidas, consultas, limite = false;
+let posts, pedidosPosts, canales2, claves, canales, creado, estados, envios, subidas, consultas, limite = false;
 beforeEach(async () => {
-  claves = []; canales2 = [canal('linkedin', 'li2'), canal('tiktok', 'tk', { type: 'business' })];
+  pedidosPosts = []; claves = []; canales2 = [canal('linkedin', 'li2'), canal('tiktok', 'tk', { type: 'business' })];
   canales = [canal('linkedin', 'li'), canal('twitter', 'x1', { type: 'profile' }), canal('youtube', 'yt', { type: 'channel' }), canal('instagram', 'ig', { type: 'business' })];
   creado = { __typename: 'PostActionSuccess', post: { id: 'p1', status: 'sending' } }; estados = [{ status: 'sent', externalLink: 'https://red/p1' }]; envios = []; subidas = 0;
   const json = (j, s = 200, headers = {}) => new Response(JSON.stringify(j), { status: s, headers });
@@ -28,6 +28,7 @@ beforeEach(async () => {
     if (query.includes('organizations')) return json({ data: { account: { organizations: [{ id: 'o1', name: 'Org' }] } } });
     if (query.includes('channels(')) return json({ data: { channels: segunda ? canales2 : canales } });
     if (query.startsWith('mutation')) { envios.push(variables.i); if (creado instanceof Error) throw creado; return json(creado.errors ? creado : { data: { createPost: creado } }); }
+    if (query.includes('posts(')) { pedidosPosts.push(variables); return posts instanceof Error ? json({}, 500) : json({ data: { posts: segunda ? { edges: [], pageInfo: { hasNextPage: false } } : posts } }); }
     const e = estados.length > 1 ? estados.shift() : estados[0];
     if (e instanceof Error) throw e;
     return json({ data: { post: { id: 'p1', ...e } } }, 200, { RateLimit: '"15m"; r=98; t=897, "30d"; r=969; t=6969', 'RateLimit-Policy': '"15m"; q=150; w=900, "30d"; q=1000; w=2592000' });
@@ -93,6 +94,19 @@ test('X cuenta los enlaces como 23 y bloquea lo que no entra', () => {
   assert.equal(contarCaracteres('x', 'a drago.pe/contacto'), 25);
   assert.ok(revisarTexto('x', 'palabra '.repeat(40)).some((a) => a.nivel === 'bloquea'));
   assert.ok(!revisarTexto('linkedin', 'palabra '.repeat(120)).some((a) => a.nivel === 'bloquea'));
+});
+test('los resultados se leen una vez al día, con una consulta, y sin inventar lo que la red no informa', async () => {
+  const { refrescar, mediciones, hechos, actualizarFuente } = await import('../src/analitica.js');
+  const m = (o) => Object.entries(o).map(([type, value]) => ({ type, value })), en = new Date().toISOString();
+  const nodo = (channelId, metrics, mas) => ({ node: { channelId, text: `Texto ${channelId}`, sentAt: en, externalLink: 'https://red/1', assets: [], metrics, ...mas } });
+  posts = { pageInfo: { hasNextPage: false }, edges: [nodo('li', m({ reactions: 8, comments: 1, shares: 2, impressions: 317, reach: 125 })), nodo('ig', m({ reactions: 5, saves: 1, views: 128, reach: 0 }), { assets: [{ __typename: 'VideoAsset' }] }), nodo('x1', null), nodo('ajeno', m({ views: 9 }))] };
+  await refrescar(0); assert.equal(consultas, 0); // la tarea de cada 6 horas no toca Buffer
+  await refrescar(24, ['buffer']); assert.equal(consultas, 1); await refrescar(24, ['buffer']); assert.equal(consultas, 1);
+  const l = mediciones().find((x) => x.id === 'buffer').datos.publicaciones;
+  assert.deepEqual(l.map((p) => [p.red, p.vistas, p.alcance, p.interacciones, p.formato]), [['linkedin', 317, 125, 11, 'texto'], ['instagram', 128, null, 6, 'video'], ['x', null, null, null, 'texto']]);
+  assert.deepEqual(pedidosPosts[0].i.filter.status, ['sent']);
+  const h = hechos().filter((x) => x.id.startsWith('BF')).map((x) => x.texto).join('\n'); assert.match(h, /LinkedIn\. Cuenta: 317 vistas, 11 interacciones/); assert.doesNotMatch(h, /^X\./m);
+  posts = new Error('caída'); assert.equal((await actualizarFuente('buffer')).ok, false); assert.equal(mediciones().find((x) => x.id === 'buffer').datos.publicaciones.length, 3);
 });
 test('al llegar al límite deja de consultar hasta que Buffer lo permita', async () => {
   limite = true; await assert.rejects(publicarEnRed('x', datos), (e) => e.rechazada && /10 min/.test(e.message)); assert.equal(consultas, 1);

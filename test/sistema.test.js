@@ -14,9 +14,18 @@ test('compara versiones por número y lee las notas del CHANGELOG', () => {
   assert.equal(s.cambiosLocales[0].version, s.VERSION); // la versión instalada tiene sus novedades escritas
 });
 test('avisa solo de versiones publicadas más nuevas y no repite la consulta', async () => {
-  let n = 0; const v = (tag_name, extra = {}) => ({ tag_name, body: '- Algo', published_at: '2026-12-30T00:00:00Z', ...extra });
-  const traer = async () => { n++; return { ok: true, json: async () => [v('v0.9.0'), v('v99.1.0'), v('v99.2.0', { draft: true }), v('v99.3.0', { prerelease: true }), v('prueba')] }; };
-  assert.deepEqual((await s.versionesNuevas(traer)).nuevas.map((x) => x.version), ['99.1.0']); await s.versionesNuevas(traer); assert.equal(n, 1);
+  let pedidos = [], tag = 'v0.9.0', notas = '## 99.2.0\n- Sin publicar\n## 99.1.0 — 2026-12-30\n- Algo\n## 0.9.0\n- Viejo', real = Date.now, mas = 0;
+  Date.now = () => real() + mas;
+  try {
+    const traer = async (u) => { pedidos.push(u); if (tag === 'caida') throw new Error('sin red'); return u.includes('/latest') ? { status: 302, headers: new Headers({ location: `https://github.com/a/b/releases/tag/${tag}` }) } : { ok: !!notas, text: async () => notas }; };
+    const ver = async (ahora) => (await s.versionesNuevas(traer, ahora)).nuevas.map((x) => x.version);
+    assert.deepEqual(await ver(), []); assert.equal(pedidos.length, 1);
+    tag = 'v99.1.0'; assert.deepEqual(await ver(), []); assert.deepEqual(await ver(true), []); assert.equal(pedidos.length, 1); // recordado
+    mas = 21000; assert.deepEqual(await ver(), []); assert.deepEqual(await ver(true), ['99.1.0']); // al pulsar aparece la recién publicada
+    assert.ok(pedidos.every((u) => !u.includes('api.github.com')));
+    mas = 42000; tag = 'caida'; const r = await s.versionesNuevas(traer, true); assert.match(r.error, /No se pudo/); assert.equal(r.nuevas[0].version, '99.1.0');
+    mas = 63000; tag = 'v99.4.0'; notas = ''; assert.deepEqual(await ver(true), ['99.4.0']);
+  } finally { Date.now = real; }
 });
 test('la solicitud y su estado pasan por la carpeta compartida', () => {
   assert.ok(s.conBoton()); assert.equal(s.estadoActualizacion().estado, 'ninguna');

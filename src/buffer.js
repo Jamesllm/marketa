@@ -15,6 +15,7 @@ const TIPOS = { page: 'página', profile: 'perfil', business: 'cuenta profesiona
 /** Hasta dos cuentas de Buffer, cada una con su clave, su cupo y sus redes. */
 const CUENTAS = { buffer: { clave: 'BUFFER_CLAVE', datos: 'BUFFER' }, buffer2: { clave: 'BUFFER_CLAVE_2', datos: 'BUFFER2' } };
 const activas = () => Object.keys(CUENTAS).filter((g) => cred(CUENTAS[g].clave));
+export const hayBuffer = () => activas().length > 0;
 const guardados = (g, que) => interno.leer(`${CUENTAS[g].datos}_${que}`);
 const cabeceras = (g, mas) => ({ Authorization: `Bearer ${cred(CUENTAS[g].clave)}`, ...mas });
 // Con estos errores Buffer no llegó a hacer nada; ante cualquier otro queda la duda.
@@ -105,6 +106,39 @@ async function subir(g, archivo, nombre, org) {
   subidos.set(llave, { id: j.id, en: Date.now() });
   return { id: j.id, llave };
 }
+
+const POSTS = `query M($i: PostsInput!, $d: String) { posts(first: 100, after: $d, input: $i) {
+  edges { node { text dueAt sentAt channelId externalLink assets { __typename } metrics { type value } } } pageInfo { hasNextPage endCursor } } }`;
+/** Lo publicado en las redes conectadas a Buffer, también lo que no salió desde Marketa. Una consulta por organización y por cada 100 publicaciones. */
+export async function leerPublicado({ desde, avisos = [] }) {
+  const l = []; let leidas = 0, fallo;
+  for (const g of activas()) {
+    try {
+      if (!guardados(g, 'CANALES')) await leerCanales(g);
+      const canales = Object.fromEntries((guardados(g, 'CANALES') ?? []).map((c) => [c.id, c]));
+      for (const o of new Set(Object.values(canales).map((c) => c.org))) {
+        let d = null;
+        for (let n = 0; n < 3; n++) {
+          const { posts } = await consultar(g, POSTS, { d, i: { organizationId: o, filter: { status: ['sent'], dueAt: { start: `${desde}T05:00:00.000Z` } }, sort: [{ field: 'dueAt', direction: 'desc' }] } });
+          for (const { node: p } of posts.edges) if (canales[p.channelId]) l.push(medida(p, canales[p.channelId]));
+          if (!posts.pageInfo.hasNextPage) break;
+          d = posts.pageInfo.endCursor;
+          if (n === 2) avisos.push(`${NOMBRES[g]}: hay más de 300 publicaciones; se muestran las más recientes.`);
+        }
+      }
+      leidas++;
+    } catch (e) { fallo = e; avisos.push(`${NOMBRES[g]}: ${e.message}`); }
+  }
+  if (!leidas && fallo) throw fallo;
+  return l;
+}
+/** Buffer pone 0 cuando la red no informa un dato: un alcance de 0 con vistas es un dato que falta. */
+function medida(p, c) {
+  const m = p.metrics?.length ? Object.fromEntries(p.metrics.map((x) => [x.type, x.value])) : null, vistas = m?.views || m?.impressions || (m ? 0 : null), tipo = p.assets?.[0]?.__typename ?? '';
+  return { red: c.red, cuenta: c.nombre, texto: p.text ?? '', enlace: p.externalLink, fecha: enLima(p.sentAt ?? p.dueAt), formato: tipo.startsWith('Video') ? 'video' : tipo.startsWith('Image') ? (p.assets.length > 1 ? 'varias imágenes' : 'imagen') : tipo.startsWith('Document') ? 'documento' : 'texto',
+    vistas, alcance: m?.reach || (vistas ? null : m && 'reach' in m ? 0 : null), interacciones: m && ['reactions', 'comments', 'shares', 'reposts', 'saves', 'quotes'].reduce((a, k) => a + (m[k] ?? 0), 0), clics: m?.clicks ?? null };
+}
+const enLima = (f) => new Date(Date.parse(f) - 5 * 36e5).toISOString().slice(0, 10);
 
 const opciones = (red, { video, titulo }) => ({
   instagram: { instagram: { type: video ? 'reel' : 'post', shouldShareToFeed: true } },

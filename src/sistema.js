@@ -39,18 +39,24 @@ export const leerCambios = (md) => md.split(/^## /m).slice(1).flatMap((p) => {
 }).sort((a, b) => comparar(b.version, a.version));
 export const cambiosLocales = leerCambios(leer(path.join(RAIZ, 'CHANGELOG.md')));
 
-// GitHub se consulta como máximo cada 30 minutos; si falla, se reintenta a los 5.
+// Se recuerda 30 minutos; si falla, 5. Con `ahora`, porque alguien lo pidió, se vuelve a preguntar pasados 20 segundos.
+// No usa la API de GitHub: limita las consultas por IP y otras PCs de la misma red pueden agotarlas.
 let visto = null;
-export async function versionesNuevas(traer = fetch) {
-  if (!visto || Date.now() > visto.vence) {
+export async function versionesNuevas(traer = fetch, ahora = false) {
+  if (!visto || Date.now() > visto.vence || (ahora && Date.now() - visto.en > 2e4)) {
+    const en = Date.now(), pedir = (url, mas) => traer(url, { headers: { 'User-Agent': 'Marketa' }, signal: AbortSignal.timeout(8000), ...mas });
     try {
-      const r = await traer(`https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Marketa' }, signal: AbortSignal.timeout(8000) });
-      if (!r.ok) throw new Error(String(r.status));
-      const l = (await r.json()).filter((x) => !x.draft && !x.prerelease && /^v?\d+\.\d+\.\d+$/.test(x.tag_name))
-        .map((x) => ({ version: x.tag_name.replace(/^v/, ''), fecha: x.published_at?.slice(0, 10) ?? null, notas: leerNotas(x.body ?? '') }))
-        .sort((a, b) => comparar(b.version, a.version));
-      visto = { vence: Date.now() + 18e5, l };
-    } catch { visto = { vence: Date.now() + 3e5, l: [], error: 'No se pudo consultar las versiones publicadas. Vuelva a intentarlo en unos minutos.' }; }
+      const r = await pedir(`https://github.com/${REPO}/releases/latest`, { redirect: 'manual' });
+      if (r.status !== 302) throw new Error(String(r.status));
+      const ultima = /\/tag\/v(\d+\.\d+\.\d+)$/.exec(r.headers.get('location') ?? '')?.[1];
+      let l = [];
+      if (ultima && comparar(ultima, VERSION) > 0) {
+        const c = await pedir(`https://raw.githubusercontent.com/${REPO}/v${ultima}/CHANGELOG.md`).then((x) => (x.ok ? x.text() : ''), () => '');
+        l = leerCambios(c).filter((x) => comparar(x.version, ultima) <= 0);
+        if (l[0]?.version !== ultima) l.unshift({ version: ultima, fecha: null, notas: [] }); // sin notas también se puede actualizar
+      }
+      visto = { en, vence: en + 18e5, l };
+    } catch { visto = { en, vence: en + 3e5, l: visto?.l ?? [], error: 'No se pudo consultar las versiones publicadas. Vuelva a intentarlo en unos minutos.' }; }
   }
   return { nuevas: visto.l.filter((x) => comparar(x.version, VERSION) > 0), error: visto.error ?? null };
 }

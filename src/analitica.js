@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { ahoraLima } from './config.js';
 import { db } from './db.js';
 import { cred } from './credenciales.js';
+import { hayBuffer, leerPublicado } from './buffer.js';
 import { conectada, leerMeta, llamar, cabecerasLinkedIn } from './redes.js';
 
 const DIAS = 28, DIAS_ADS = 90;
@@ -33,7 +34,17 @@ const parte = async (avisos, nombre, f, vacio) => { try { return await f(); } ca
 async function porLotes(l, n, f) { const r = []; for (let i = 0; i < l.length; i += n) r.push(...await Promise.all(l.slice(i, i + n).map(f))); return r; }
 const total = (serie) => (serie?.values ?? []).reduce((a, v) => a + (Number(v.value) || 0), 0);
 
+const NOMBRE_RED = { linkedin: 'LinkedIn', facebook: 'Facebook', instagram: 'Instagram', x: 'X', threads: 'Threads', tiktok: 'TikTok', youtube: 'YouTube' };
 export const FUENTES = {
+  // `aPedido`: no se lee cada 6 horas como las demás, porque cada consulta gasta la cuota de Buffer.
+  buffer: { nombre: 'Redes sociales con Buffer', sigla: 'BF', grupo: 'buffer', aPedido: true, activa: hayBuffer,
+    leer: async (o) => ({ publicaciones: (await leerPublicado(o)).map((p) => ({ ...p, texto: corto(p.texto) })) }),
+    // Lo que ya llega por una conexión directa no se repite: la IA lo contaría dos veces.
+    hechos: (d) => Object.keys(NOMBRE_RED).filter((r) => !conectada[r]?.()).flatMap((r) => {
+      const l = d.publicaciones.filter((p) => p.red === r && p.vistas != null);
+      return l.length ? hechosRed({ totales: { vistas: l.reduce((a, p) => a + p.vistas, 0), interacciones: l.reduce((a, p) => a + p.interacciones, 0) }, publicaciones: l }, 8).filter(Boolean).map((t) => `${NOMBRE_RED[r]}. ${t}`) : [];
+    }) },
+
   google: { nombre: 'Google Analytics', sigla: 'GA', grupo: 'google', activa: () => !!(cred('GA_PROPIEDAD_ID') && cred('GOOGLE_CUENTA_SERVICIO')),
     async leer({ desde, hasta, avisos }) {
       const base = `https://analyticsdata.googleapis.com/v1beta/properties/${cred('GA_PROPIEDAD_ID')}`;
@@ -125,13 +136,13 @@ export const FUENTES = {
     hechos: (d) => d.campanas.slice(0, 15).map((c) => `Campaña "${corto(c.nombre, 80)}" (${c.objetivo}): gasto ${c.moneda} ${num(c.gasto, 2)}, alcance ${num(c.alcance)}, ${num(c.clics)} clics al enlace (${num(c.ctr, 2)} %), ${num(c.contactos)} contactos, ${num(c.conversaciones)} conversaciones.`) },
 };
 const ROTULO = { vistas: 'vistas', interacciones: 'interacciones', clics: 'clics', seguidores: 'seguidores hoy', seguidores_nuevos: 'seguidores nuevos' };
-const hechosRed = (d) => {
+const hechosRed = (d, n = 15) => {
   const f = {};
   for (const p of d.publicaciones) { const x = f[p.formato] ??= { n: 0, i: 0 }; x.n++; x.i += p.interacciones; }
   const t = Object.entries(d.totales).map(([k, v]) => `${num(v)} ${ROTULO[k]}`).join(', ');
   return [t && `Cuenta: ${t}.`,
     d.publicaciones.length && `Interacciones promedio por formato: ${Object.entries(f).map(([k, v]) => `${k} ${num(v.i / v.n, 1)} (${v.n} ${v.n === 1 ? 'publicación' : 'publicaciones'})`).join('; ')}.`,
-    ...[...d.publicaciones].sort((a, b) => b.interacciones - a.interacciones).slice(0, 15).map((p) => `Publicación del ${p.fecha} (${p.formato}) "${p.texto || 'sin texto'}": ${num(p.interacciones)} interacciones${p.vistas == null ? '' : `, ${num(p.vistas)} vistas`}.`)];
+    ...[...d.publicaciones].sort((a, b) => b.interacciones - a.interacciones).slice(0, n).map((p) => `Publicación del ${p.fecha} (${p.formato}) "${p.texto || 'sin texto'}": ${num(p.interacciones)} interacciones${p.vistas == null ? '' : `, ${num(p.vistas)} vistas`}.`)];
 };
 
 const enCurso = new Map();
@@ -155,9 +166,9 @@ async function leerFuente(id) {
 export const actualizarTodo = () => Promise.all(Object.keys(FUENTES).filter((k) => FUENTES[k].activa()).map(actualizarFuente));
 
 /** Vuelve a leer lo que tiene más de `horas`, también si el último intento falló. */
-export async function refrescar(horas = 6) {
+export async function refrescar(horas = 6, ids = Object.keys(FUENTES).filter((k) => !FUENTES[k].aPedido)) {
   const visto = Object.fromEntries(db.prepare('SELECT fuente, intento_en FROM mediciones').all().map((x) => [x.fuente, Date.parse(`${x.intento_en.replace(' ', 'T')}Z`)]));
-  await Promise.all(Object.keys(FUENTES).filter((k) => FUENTES[k].activa() && !(Date.now() - visto[k] < horas * 36e5)).map(actualizarFuente));
+  await Promise.all(ids.filter((k) => FUENTES[k].activa() && !(Date.now() - visto[k] < horas * 36e5)).map(actualizarFuente));
 }
 
 export function mediciones() {

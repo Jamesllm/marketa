@@ -138,7 +138,7 @@ Abra http://127.0.0.1:4310. El servidor debe estar encendido para generar a la h
 | Plan | Qué publicar en la semana, en qué red y formato, con sus evidencias. Incluye temas para anuncios de Meta |
 | Consultas | Preguntar al agente, por ejemplo "¿Qué me recomiendas publicar esta semana?" |
 | Eventos | Calendario de ferias y congresos: búsqueda en internet, carga de Excel o CSV y registro manual |
-| Resultados | Lo leído de Google Analytics, Search Console, Facebook, Instagram, LinkedIn y anuncios de Meta |
+| Resultados | Lo leído de Buffer, Google Analytics, Search Console, Facebook, Instagram, LinkedIn y anuncios de Meta |
 
 Cada recomendación cita datos que el servidor comprueba: si la IA cita un dato que no existe, la cita se elimina. Sin datos propios, la confianza nunca se muestra como alta.
 
@@ -182,7 +182,7 @@ En **Ajustes > Conexiones**. Sin conexión, la web prepara el texto y la imagen 
 
 El botón **Publicar** muestra la cuenta de destino, pide confirmación y publica en el momento. El plan de Buffer limita cuántas cuentas se conectan.
 
-Buffer también limita las consultas (en el plan gratuito, 1000 al mes por cuenta conectada). Marketa no consulta en segundo plano: publicar gasta 2 consultas, **Comprobar** 1 y **Probar** 2 o más, según las organizaciones. Ajustes muestra cuántas quedan según la última respuesta.
+Buffer también limita las consultas (en el plan gratuito, 1000 al mes por cuenta conectada). Marketa no consulta en segundo plano: leer los **Resultados** gasta 1 consulta por organización, como máximo una vez al día al abrir la página o preparar un plan, y otra si pulsa **Actualizar ahora**; publicar gasta 2 consultas, **Comprobar** 1 y **Probar** 2 o más, según las organizaciones. Ajustes muestra cuántas quedan según la última respuesta.
 
 La primera vez que se ingresa, Marketa pregunta qué redes se van a usar. Se cambian en **Ajustes > Redes sociales**. En una publicación ya lista, "Agregar red" suma otra de las elegidas: la IA escribe un texto con el tono de esa red. YouTube solo admite video.
 
