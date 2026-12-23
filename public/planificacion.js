@@ -226,16 +226,16 @@ function vistaBuffer({ publicaciones: l }) {
   let todas = false;
   const pintar = () => {
     for (const b of filtros.children) b.setAttribute('aria-pressed', String(b.value === redElegida));
-    const x = l.filter((p) => !redElegida || p.red === redElegida).sort((a, b) => (b.interacciones ?? -1) - (a.interacciones ?? -1) || (b.vistas ?? -1) - (a.vistas ?? -1));
-    lista.replaceChildren(tabla(['Publicación', 'Red', 'Fecha', 'Formato', 'Vistas', 'Alcance', 'Interacciones'], (todas ? x : x.slice(0, 10)).map((p) => [esWeb(p.enlace) ? enlace(p.texto || 'Sin texto', p.enlace) : p.texto || 'Sin texto', h('span', { className: 'red' }, marcaRed(p.red, 14), REDES[p.red]), h('span', { className: 'sin-corte' }, fechaCorta(p.fecha)), p.formato, sinDato(p.vistas), sinDato(p.alcance), sinDato(p.interacciones)])),
+    const x = l.filter((p) => !redElegida || p.red === redElegida).sort((a, b) => b.publicada.localeCompare(a.publicada));
+    lista.replaceChildren(tabla(['Publicación', 'Red', 'Fecha', 'Formato', 'Vistas', 'Alcance', 'Interacciones'], (todas ? x : x.slice(0, 10)).map((p) => [esWeb(p.enlace) ? enlace(p.texto || 'Sin texto', p.enlace) : p.texto || 'Sin texto', h('span', { className: 'nombre-red' }, marcaRed(p.red, 14), REDES[p.red]), h('span', { className: 'sin-corte' }, fechaCorta(p.fecha)), p.formato, sinDato(p.vistas), sinDato(p.alcance), sinDato(p.interacciones)])),
       !todas && x.length > 10 ? h('div', { className: 'mas-registros' }, h('button', { type: 'button', onclick: () => { todas = true; pintar(); } }, `Ver las ${x.length}`)) : '');
   };
   pintar();
   return [cifras([['Publicaciones', l.length], ['Vistas', suma(l, 'vistas')], ['Interacciones', suma(l, 'interacciones'), 'Reacciones, comentarios, compartidos y guardados']]),
     h('table', { className: 'tabla por-red' }, h('thead', {}, h('tr', {}, ['Red', 'Vistas', 'Publicaciones', 'Interacciones', 'Interacciones por cada 100 vistas'].map((t, i) => h('th', { scope: 'col', className: i > 1 ? 'num' : '' }, t)))),
-      h('tbody', {}, redes.map(([r, x]) => h('tr', {}, h('td', {}, h('span', { className: 'red' }, marcaRed(r), REDES[r])), h('td', { 'data-t': 'Vistas' }, h('span', { className: 'barra-red' }, h('i', { style: `width:${suma(x, 'vistas') / tope * 100}%` }), h('b', {}, numero(suma(x, 'vistas'))))),
+      h('tbody', {}, redes.map(([r, x]) => h('tr', {}, h('td', {}, h('span', { className: 'nombre-red' }, marcaRed(r), REDES[r])), h('td', { 'data-t': 'Vistas' }, h('span', { className: 'barra-red' }, h('i', { style: `width:${suma(x, 'vistas') / tope * 100}%` }), h('b', {}, numero(suma(x, 'vistas'))))),
         h('td', { className: 'num', 'data-t': 'Publicaciones' }, numero(x.length)), h('td', { className: 'num', 'data-t': 'Interacciones' }, numero(suma(x, 'interacciones'))), h('td', { className: 'num', 'data-t': 'Por cada 100 vistas' }, cada100(x)))))),
-    h('div', { className: 'elegir-red' }, h('h3', {}, 'Publicaciones con más interacciones'), filtros), lista];
+    h('div', { className: 'elegir-red' }, h('h3', {}, 'Publicaciones recientes'), filtros), lista];
 }
 VISTAS.buffer = vistaBuffer;
 export async function verResultados(_, l) {

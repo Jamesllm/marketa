@@ -135,7 +135,7 @@ export async function leerPublicado({ desde, avisos = [] }) {
 /** Buffer pone 0 cuando la red no informa un dato: un alcance de 0 con vistas es un dato que falta. */
 function medida(p, c) {
   const m = p.metrics?.length ? Object.fromEntries(p.metrics.map((x) => [x.type, x.value])) : null, vistas = m?.views || m?.impressions || (m ? 0 : null), tipo = p.assets?.[0]?.__typename ?? '';
-  return { red: c.red, cuenta: c.nombre, texto: p.text ?? '', enlace: p.externalLink, fecha: enLima(p.sentAt ?? p.dueAt), formato: tipo.startsWith('Video') ? 'video' : tipo.startsWith('Image') ? (p.assets.length > 1 ? 'varias imágenes' : 'imagen') : tipo.startsWith('Document') ? 'documento' : 'texto',
+  return { red: c.red, cuenta: c.nombre, texto: p.text ?? '', enlace: p.externalLink, fecha: enLima(p.sentAt ?? p.dueAt), publicada: new Date(p.sentAt ?? p.dueAt).toISOString(), formato: tipo.startsWith('Video') ? 'video' : tipo.startsWith('Image') ? (p.assets.length > 1 ? 'varias imágenes' : 'imagen') : tipo.startsWith('Document') ? 'documento' : 'texto',
     vistas, alcance: m?.reach || (vistas ? null : m && 'reach' in m ? 0 : null), interacciones: m && ['reactions', 'comments', 'shares', 'reposts', 'saves', 'quotes'].reduce((a, k) => a + (m[k] ?? 0), 0), clics: m?.clicks ?? null };
 }
 const enLima = (f) => new Date(Date.parse(f) - 5 * 36e5).toISOString().slice(0, 10);
