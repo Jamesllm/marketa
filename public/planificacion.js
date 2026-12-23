@@ -40,6 +40,32 @@ function rechazar(p, alCambiar) {
 const sinIA = (estado) => !estado.motor.listo && h('div', { className: 'franja' }, h('p', {}, h('strong', {}, 'La IA no está conectada. '), estado.motor.detalle, ' ', h('a', { href: '/ajustes' }, 'Conectarla en Ajustes')));
 
 // --- Plan semanal ---
+let vistaPlan = { modo: localStorage.getItem('plan-vista') === 'calendario' ? 'calendario' : 'tarjetas' };
+const situacion = (p) => (p.publicacion?.estado === 'lista' ? ['ok', 'publicación preparada'] : p.publicacion?.estado === 'generando' ? ['pend', 'en preparación'] : p.estado === 'rechazada' ? ['mal', 'rechazada'] : ['pend', 'por preparar']);
+/** Las propuestas en tarjetas (la semana elegida) o en el mes (todas las semanas planificadas). */
+function quePublicar(d, p, opciones) {
+  const caja = h('div', {}), ficha = (x) => propuesta(x, { ...opciones, tarjeta: true });
+  const abrir = (x) => {
+    const f = propuesta(x, opciones);
+    // Lo que se elige abre otra página u otra ventana: esta se cierra antes.
+    f.querySelector('.acciones').addEventListener('click', (ev) => { if (ev.target.closest('button, a')) dialogo.close(); }, true);
+    abrirDialogo('Propuesta', f, h('div', { className: 'acciones' }, cerrarDialogo()));
+  };
+  const l = d.planes.flatMap((x) => x.propuestas).filter((x) => x.fecha).map((x) => ({ ...x, inicio: x.fecha, fin: x.fecha, nombre: x.tema, luz: situacion(x)[0], detalle: situacion(x)[1] })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  if (vistaPlan.plan !== p.id) { vistaPlan.plan = p.id; vistaPlan.mes = p.propuestas[0]?.fecha?.slice(0, 7) ?? p.semana.slice(0, 7); }
+  const pintar = () => {
+    marcar(vistaPlan.modo);
+    caja.replaceChildren(...(vistaPlan.modo === 'calendario' ? calendarioDe(l, { hoy: d.hoy, filtro: vistaPlan, abrir, ficha, pintar, todos: true, nombre: 'propuestas' }) : [h('div', { className: 'tarjetas' }, p.propuestas.map(ficha))]));
+  };
+  const { nodo, marcar } = selectorVista('propuestas', (v) => { vistaPlan.modo = v; localStorage.setItem('plan-vista', v); pintar(); });
+  pintar();
+  return h('section', {}, h('div', { className: 'fila-titulo' }, h('h2', {}, 'Qué publicar'), nodo), caja);
+}
+/** Botones Calendario y Tarjetas, iguales en Plan y en Eventos. */
+function selectorVista(que, elegir) {
+  const nodo = h('div', { className: 'modos', role: 'group', 'aria-label': `Forma de ver ${que === 'eventos' ? 'los' : 'las'} ${que}` }, [['calendario', 'eventosMes', 'Calendario'], ['tarjetas', 'tarjetas', 'Tarjetas']].map(([v, i, n]) => h('button', { type: 'button', value: v, onclick: () => elegir(v) }, icono(i), n)));
+  return { nodo, marcar: (v) => { for (const b of nodo.children) b.setAttribute('aria-pressed', String(b.value === v)); } };
+}
 export async function verPlan({ estado, volver }, elegido = 0) {
   const d = await api('plan'), p = d.planes[elegido], recargar = () => verPlan({ estado, volver }, elegido);
   const indicacion = h('textarea', { rows: 2, maxLength: 1000, placeholder: 'Por ejemplo: esta semana dé prioridad al agro' }), siguiente = h('input', { type: 'checkbox' });
@@ -60,7 +86,7 @@ export async function verPlan({ estado, volver }, elegido = 0) {
       datos.quitadas > 0 && h('p', { className: 'nota' }, `Recomendaciones omitidas por falta de evidencia o por fecha repetida: ${datos.quitadas}.`)),
       h('div', { className: 'acciones' }, d.planes.length > 1 && h('select', { 'aria-label': 'Semana', className: 'corto', onchange: (ev) => verPlan({ estado, volver }, Number(ev.target.value)) }, d.planes.map((x, i) => h('option', { value: i, selected: i === elegido }, `Semana del ${fechaCorta(x.semana)}`))), boton)),
     h('div', { className: 'apilado' },
-      h('section', {}, h('h2', {}, 'Qué publicar'), h('div', { className: 'tarjetas' }, p.propuestas.map((x) => propuesta(x, { estado, alCambiar: recargar, tarjeta: true })))),
+      quePublicar(d, p, { estado, alCambiar: recargar }),
       h('section', {}, h('h2', {}, 'Qué funciona en cada red'), h('div', { className: 'panel canales' }, Object.entries(datos.canales).map(([k, t]) => h('div', {}, h('h3', {}, REDES[k]), h('p', {}, t))))),
       h('section', {}, h('h2', {}, 'Publicidad pagada en Meta'), h('p', { className: 'nota' }, 'Son recomendaciones. Esta web no crea campañas ni gasta dinero.'),
         datos.publicidad.length ? h('div', { className: 'tarjetas' }, datos.publicidad.map((x) => h('article', { className: 'propuesta anuncio panel' },
@@ -108,12 +134,12 @@ export async function verEventos({ estado, volver }, datos) {
   const pintar = () => {
     const t = filtro.texto.toLowerCase(), l = eventos.filter((e) => !t || `${e.nombre} ${e.lugar} ${e.tematica}`.toLowerCase().includes(t)), calendario = filtro.vista === 'calendario';
     casilla.hidden = calendario;
-    for (const b of modos.children) b.setAttribute('aria-pressed', String(b.value === filtro.vista));
-    if (calendario) return lista.replaceChildren(...calendarioDe(l, { hoy, abrir, ficha, pintar, vacio: !eventos.length }));
+    marcar(filtro.vista);
+    if (calendario) return lista.replaceChildren(...calendarioDe(l.map((e) => ({ ...e, luz: LUZ[e.estado] ?? 'pend', detalle: e.estado })), { hoy, filtro, abrir, ficha, pintar, nombre: 'eventos', vacio: !eventos.length && SIN_EVENTOS }));
     const x = l.filter((e) => filtro.pasados || e.fin >= hoy);
     lista.replaceChildren(x.length ? h('div', { className: 'tarjetas' }, x.map((e) => ficha(e))) : h('p', { className: 'motivo' }, eventos.length ? 'Ningún evento coincide.' : SIN_EVENTOS));
   };
-  const modos = h('div', { className: 'modos', role: 'group', 'aria-label': 'Forma de ver los eventos' }, [['calendario', 'eventosMes', 'Calendario'], ['tarjetas', 'tarjetas', 'Tarjetas']].map(([v, i, n]) => h('button', { type: 'button', value: v, onclick: () => { filtro.vista = v; localStorage.setItem('eventos-vista', v); pintar(); } }, icono(i), n)));
+  const { nodo: modos, marcar } = selectorVista('eventos', (v) => { filtro.vista = v; localStorage.setItem('eventos-vista', v); pintar(); });
   const archivo = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', hidden: true, onchange: intentar(async (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) await revisarArchivo(f, ver); }) });
   vista.replaceChildren(sinIA(estado) || '',
     buscando ? h('p', { className: 'franja curso', role: 'status' }, giro(), h('span', {}, `Buscando eventos en internet. ${lleva(tarea.inicio)}${textoAvance(tarea.avance)} Se detiene sola si pasa de 8 minutos.`), botonCancelar('eventos', async () => ver(await api('eventos'))))
@@ -128,26 +154,26 @@ const LUZ = { confirmado: 'ok', cancelado: 'mal' }, SIN_EVENTOS = 'Todavía no h
 const cerrarDialogo = () => h('button', { type: 'button', onclick: () => dialogo.close() }, 'Cerrar');
 const nombreMes = (m, month = 'long') => mayus(new Intl.DateTimeFormat('es-PE', { month, year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-15T12:00:00Z`)));
 const sumarMes = (m, n) => { const d = new Date(`${m}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
-/** Un mes en cuadrícula, de lunes a domingo. Los eventos de varios días aparecen en cada uno. */
-function calendarioDe(l, { hoy, abrir, ficha, pintar, vacio }) {
+/** Un mes en cuadrícula, de lunes a domingo. Lo que dura varios días aparece en cada uno. `todos`: ofrece también los meses pasados. */
+function calendarioDe(l, { hoy, filtro, abrir, ficha, pintar, nombre, vacio, todos }) {
   const este = hoy.slice(0, 7), enMes = (m) => l.filter((e) => e.inicio.slice(0, 7) <= m && e.fin.slice(0, 7) >= m);
   // Abre en el mes actual o, si está vacío, en el del próximo evento.
   filtro.mes ??= enMes(este).length ? este : l.find((e) => e.fin >= hoy)?.inicio.slice(0, 7) ?? este;
   const m = filtro.mes, ir = (x) => () => { filtro.mes = x; pintar(); }, primero = new Date(`${m}-01T12:00:00Z`), corrido = (primero.getUTCDay() + 6) % 7, total = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate();
   const celdas = Array.from({ length: Math.ceil((corrido + total) / 7) * 7 }, (_, i) => new Date(primero.getTime() + (i - corrido) * 864e5).toISOString().slice(0, 10)), delMes = enMes(m);
-  const conEventos = [...new Set(l.filter((e) => e.fin >= hoy).map((e) => e.inicio.slice(0, 7)))].sort();
+  const conEventos = [...new Set(l.filter((e) => todos || e.fin >= hoy).map((e) => e.inicio.slice(0, 7)))].sort();
   return [
     h('div', { className: 'cal-cabeza' }, h('h2', { 'aria-live': 'polite' }, nombreMes(m)),
       h('div', { className: 'acciones' }, h('button', { className: 'icono atras', 'aria-label': 'Mes anterior', title: 'Mes anterior', onclick: ir(sumarMes(m, -1)) }, icono('flecha')), h('button', { className: 'icono sigue', 'aria-label': 'Mes siguiente', title: 'Mes siguiente', onclick: ir(sumarMes(m, 1)) }, icono('flecha')), h('button', { disabled: m === este, onclick: ir(este) }, 'Hoy')),
-      conEventos.length > 0 && h('div', { className: 'cal-meses', role: 'group', 'aria-label': 'Meses con eventos' }, conEventos.map((x) => h('button', { type: 'button', 'aria-pressed': String(x === m), onclick: ir(x) }, nombreMes(x, 'short'), h('span', {}, enMes(x).length))))),
-    vacio && h('p', { className: 'motivo bajo' }, SIN_EVENTOS),
+      conEventos.length > 0 && h('div', { className: 'cal-meses', role: 'group', 'aria-label': `Meses con ${nombre}` }, conEventos.map((x) => h('button', { type: 'button', 'aria-pressed': String(x === m), onclick: ir(x) }, nombreMes(x, 'short'), h('span', {}, enMes(x).length))))),
+    vacio && h('p', { className: 'motivo bajo' }, vacio),
     h('div', { className: 'cal panel' }, ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'].map((d) => h('div', { className: 'cal-dia', title: d }, h('span', {}, mayus(d)))),
       celdas.map((f) => {
         const del = l.filter((e) => e.inicio <= f && e.fin >= f), fuera = f.slice(0, 7) !== m;
         return h('div', { className: `cal-celda ${fuera ? 'fuera' : ''} ${f === hoy ? 'hoy' : ''} ${del.length ? 'con' : ''}` }, h('time', { dateTime: f }, Number(f.slice(8))),
-          del.map((e) => h('button', { type: 'button', className: `cal-evento ${LUZ[e.estado] ?? 'pend'}`, title: `${e.nombre}, ${e.estado}`, onclick: () => abrir(e) }, led(LUZ[e.estado] ?? 'pend'), h('span', {}, e.nombre))));
+          del.map((e) => h('button', { type: 'button', className: `cal-evento ${e.luz}`, title: `${e.nombre}, ${e.detalle}`, onclick: () => abrir(e) }, led(e.luz), h('span', {}, e.nombre))));
       })),
-    h('div', { className: 'cal-lista' }, delMes.length ? h('div', { className: 'tarjetas' }, delMes.map((e) => ficha(e))) : h('p', { className: 'motivo' }, 'Sin eventos este mes.')),
+    h('div', { className: 'cal-lista' }, delMes.length ? h('div', { className: 'tarjetas' }, delMes.map((e) => ficha(e))) : h('p', { className: 'motivo' }, `Sin ${nombre} este mes.`)),
   ].filter(Boolean);
 }
 function formulario(e, ver) {

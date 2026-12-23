@@ -302,6 +302,8 @@ select.corto{width:auto}
 .modos button{min-height:32px;padding:0 12px;border-color:transparent;border-radius:6px;background:none;color:var(--tinta2)}
 .modos button[aria-pressed=true]{background:var(--alzado);color:var(--tinta)}
 .tarjetas .evento,.simple .evento{border:1px solid var(--linea);grid-template-columns:56px minmax(0,1fr) auto}.simple .evento{border:0;padding:0;box-shadow:none;background:none}
+.fila-titulo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
+.simple .propuesta{grid-template-columns:56px minmax(0,1fr);padding:0;border:0}.simple .propuesta .acciones{grid-column:1/-1;flex-wrap:wrap;margin-top:12px}
 .cal-cabeza{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:16px}.cal-cabeza h2{min-width:176px;font-size:18px;line-height:24px}
 .atras svg{transform:rotate(90deg)}.sigue svg{transform:rotate(-90deg)}
 .cal-meses{display:flex;flex-wrap:wrap;gap:4px}

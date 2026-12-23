@@ -2,6 +2,11 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.2.0 — 2026-12-23
+
+### Nuevo
+- Plan se puede ver como calendario, igual que Eventos, con las propuestas de las últimas semanas planificadas
+
 ## 1.1.1 — 2026-12-23
 
 ### Arreglos
