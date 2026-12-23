@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>DRAGO</title>
+<style>
+@font-face{font-family:Geist;src:url("{{fuente}}") format("woff2");font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html{--e:1}
+html,body{width:1600px;height:900px;overflow:hidden}
+body{font-family:Geist,"Segoe UI",sans-serif;background:#f4f6f8;color:#0a1628;display:grid;grid-template-columns:710px 890px}
+section{height:900px;padding:88px 60px 80px 130px;background:#0a1628;color:#fff;display:flex;flex-direction:column}
+.marca{font-size:34px;font-weight:700;letter-spacing:.08em}
+.texto{margin:auto 0}
+h1{padding-bottom:.16em;font-size:calc(var(--e)*68px);line-height:1.06;font-weight:650;letter-spacing:-.03em;text-wrap:balance}
+.bajada{font-size:calc(var(--e)*30px);line-height:1.38;color:#c3ccd6;margin-top:12px;text-wrap:pretty}
+ol{list-style:none;counter-reset:n;height:900px;padding:80px 130px 80px 64px;display:flex;flex-direction:column;justify-content:center}
+li{counter-increment:n;display:grid;grid-template-columns:62px 1fr;align-items:baseline;padding:calc(var(--e)*26px) 0;border-top:2px solid #d3dae1;font-size:calc(var(--e)*34px);line-height:1.28;font-weight:500;text-wrap:pretty}
+li:first-child{border-top:0}
+li::before{content:counter(n);color:#00707d;font-weight:650}
+</style></head><body>
+<section data-caja="texto"><p class="marca">DRAGO</p><div class="texto"><h1 data-caja="título">{{titulo}}</h1><p class="bajada" data-caja="bajada">{{bajada}}</p></div></section>
+<ol data-caja="puntos">{{puntos}}</ol>
+</body></html>

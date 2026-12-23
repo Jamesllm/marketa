@@ -1,0 +1,584 @@
+import fs from 'node:fs';
+import { renderizar as renderizarReal } from './imagen.js';
+import { MEDIDAS, carpetaDeRed, formatosDe, medidaDe, visualDe } from './medio.js';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import express from 'express';
+import { z } from 'zod';
+import { EN_SERVIDOR, RAIZ, REDES, SERVICIOS, admiten, ahoraLima } from './config.js';
+import { db, leerAjustes, guardarAjustes, leerPublicacion, actualizar, huella, recuperarTrasReinicio } from './db.js';
+import { crearMotorClaude, explicar } from './motor.js';
+import { reservar, reservarVersion, generar, exportar, escribirPara, crearCarpeta } from './agente.js';
+import { reservarPlan, generarPlan, verPlanes, leerPropuesta, preguntar, responder, verConversacion, verConversaciones } from './plan.js';
+import { Evento, todos, crearEvento, guardarEvento, duplicadoDe, consolidar, leerArchivo, buscarEventos, reservarBusqueda, verTarea } from './eventos.js';
+import { mediciones, actualizarTodo, refrescar, probarFuente } from './analitica.js';
+import { revisarTexto, repetidos } from './reglas.js';
+import { clientesReservados, guiaDeMarca, historialImportado, leerHistorial, guardarDocumento, guardarReservados, rutaLogo, guardarLogo } from './marca.js';
+import { viaDe, cuentasDe, publicarEnRed, probarRed } from './redes.js';
+import { verBuffer, elegirCanal, comprobarEnvio } from './buffer.js';
+import { GRUPOS, cred, interno, guardarGrupo, quitarGrupo, describir, acceso as accesoGuardado, esLocal } from './credenciales.js';
+import { verDirectus, elegirDestino } from './directus.js';
+import { carpetaTemporal, colocar, prepararArchivo, puntoPropio, rehacer, PUNTOS_VISUALES } from './visual.js';
+import { costoPublicacion, verConsumo } from './consumo.js';
+import { enTrabajo, cancelar, avance, hayTrabajos, Cancelado } from './trabajos.js';
+import { VERSION, cambiosLocales, conBoton, estadoActualizacion, pedirActualizacion, versionesNuevas } from './sistema.js';
+import { iniciarProgramador, proxima } from './programador.js';
+
+const fallo = (status, m) => Object.assign(new Error(m), { status });
+
+export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red(), probar = probarRed, medir = refrescar, publicar = publicarEnRed, comprobar = comprobarEnvio, estaConectada = (r) => !!viaDe(r), opcionesGenerar = {} }) {
+  const app = express();
+  let secreto = crypto.randomBytes(32);
+  const firma = (v) => crypto.createHmac('sha256', secreto).update(String(v)).digest('hex');
+  const igual = (a, b) => crypto.timingSafeEqual(Buffer.from(firma(a)), Buffer.from(firma(b)));
+  const vence = 12 * 36e5;
+  const conSesion = (req) => {
+    if (!acceso.activa()) return true;
+    const [t, f] = (/(?:^|; )sesion=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '').split('.');
+    return !!f && igual(f, firma(t)) && Date.now() < Number(t);
+  };
+
+  app.disable('x-powered-by');
+  if (process.env.DETRAS_DE_PROXY === '1') app.set('trust proxy', 1); // con dominio, el HTTPS lo pone Caddy
+  app.use((req, res, next) => {
+    res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+    // Sin clave solo se atiende a esta PC, incluso si otra web apunta su dominio a 127.0.0.1.
+    if (!acceso.activa() && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return next(fallo(403, 'Acceso solo desde esta PC.'));
+    // Exigir JSON impide que un formulario de otra web dispare acciones.
+    if (req.path.startsWith('/api/') && req.method !== 'GET' && !req.is('application/json')) return next(fallo(415, 'Se esperaba JSON.'));
+    next();
+  });
+  app.get('/api/salud', (req, res) => res.json({ ok: true }));
+  const json = express.json({ limit: '1mb' });
+  app.use((req, res, next) => (/^\/api\/(eventos\/archivo|propias|publicaciones\/\d+\/archivo)$/.test(req.path) ? next() : json(req, res, next))); // esas rutas leen archivos, ya con la sesión comprobada
+  for (const f of ['geist', 'geist-mono']) app.use('/fuentes', express.static(path.join(RAIZ, `node_modules/@fontsource-variable/${f}/files`)));
+  app.use(express.static(path.join(RAIZ, 'public')));
+  // Cada página tiene su dirección; todas abren la misma aplicación, que muestra la que toca o pide la clave.
+  const pagina = (req, res) => res.sendFile(path.join(RAIZ, 'public/index.html'));
+  app.get(/^\/(hoy|plan|consultas|eventos|resultados|historial|marca|ajustes|publicaciones)(\/\d+)?\/?$/, pagina);
+  app.get('/logo', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(rutaLogo() ?? path.join(RAIZ, 'public/icono.svg')); });
+
+  let fallidos = 0, bloqueoHasta = 0;
+  const exigirClave = (clave, status) => {
+    if (Date.now() < bloqueoHasta) throw fallo(429, 'Demasiados intentos. Espere un minuto.');
+    if (!acceso.comprobar(String(clave ?? '').slice(0, 200))) {
+      if (++fallidos >= 5) { fallidos = 0; bloqueoHasta = Date.now() + 6e4; }
+      throw fallo(status, 'La clave no es correcta.');
+    }
+    fallidos = 0;
+  };
+  const abrirSesion = (req, res) => {
+    const t = Date.now() + vence;
+    res.cookie('sesion', `${t}.${firma(t)}`, { httpOnly: true, sameSite: 'strict', maxAge: vence, secure: req.secure });
+  };
+  app.post('/api/entrar', (req, res) => {
+    exigirClave(req.body?.clave, 401);
+    abrirSesion(req, res);
+    res.json({ ok: true });
+  });
+  app.use((req, res, next) => (conSesion(req) ? next() : next(fallo(401, 'Inicie sesión.'))));
+
+  const copias = (p) => repetidos(Object.fromEntries(p.piezas.map((x) => [x.red, x.texto])));
+  // Cambia con el archivo, para que el navegador no muestre la imagen o el video anterior.
+  const verVersion = (archivo) => { try { return Math.round(fs.statSync(archivo).mtimeMs); } catch { return 0; } };
+  const vistaDe = (p, x) => { const v = visualDe(p, x); return { formato: v.formato, alt: v.alt, v: verVersion(v.archivo), propia: !!x.visual, medida: MEDIDAS[medidaDe(x.red)].texto, formatos: formatosDe(x.red) }; };
+  /** Los puntos que hay que confirmar para publicar en una red: los generales y los de su propia imagen o video. */
+  const faltan = (p, x) => p.verificacion.filter((v) => v.resultado !== 'APROBADO' && !v.confirmado && (v.red ? v.red === x.red : !(x.visual && PUNTOS_VISUALES.includes(v.punto)))).length;
+  const presentar = (p) => p && {
+    id: p.id, fecha: p.fecha, estado: p.estado, paso: p.paso, avance: avance(`p${p.id}`), error: p.error, origen: p.origen, motor: p.motor,
+    tema: p.tema, servicio: p.servicio, tipo: p.tipo, motivo: p.motivo, alt: p.alt, fuentes: p.fuentes, verificacion: p.verificacion, tokens: p.tokens, costo: costoPublicacion(p.id),
+    tieneImagen: !!p.carpeta && p.estado !== 'generando', formato: p.formato, video: p.video, instruccion: p.instruccion, rechazo: p.rechazo,
+    redesLibres: p.estado === 'lista' ? admiten(Object.keys(REDES), p.formato).filter((r) => leerAjustes().redes.includes(r) && !p.piezas.some((x) => x.red === r)).map((r) => ({ id: r, nombre: REDES[r].nombre })) : [],
+    propuesta: p.propuesta_id ? leerPropuesta(p.propuesta_id) : null, puedeReusar: !!p.investigacion,
+    piezas: p.piezas.map((x) => ({ ...x, nombre: REDES[x.red].nombre, visual: vistaDe(p, x), pendientes: faltan(p, x), abrir: REDES[x.red].abrir ?? `${cred('DIRECTUS_URL') || 'https://directus.com'}/admin`, conectada: estaConectada(x.red), salida: viaDe(x.red), cuentas: cuentasDe(x.red),
+      avisos: [...revisarTexto(x.red, x.texto, clientesReservados()), ...(p.estado === 'lista' && ['borrador', 'error'].includes(x.estado) ? copias(p).filter((c) => c.red === x.red).map((c) => ({ nivel: 'aviso', repetido: true, texto: `Repite casi igual el texto de ${REDES[c.de].nombre}. Cada red debe tener su propio tono.` })) : [])], huella: huella(x, p) })),
+  };
+  const buscar = (id) => leerPublicacion(Number(id)) ?? (() => { throw fallo(404, 'No existe esa publicación.'); })();
+  const buscarPieza = (id) => {
+    const x = db.prepare('SELECT * FROM piezas WHERE id = ?').get(Number(id));
+    if (!x) throw fallo(404, 'No existe esa pieza.');
+    const p = buscar(x.publicacion_id);
+    if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    return { x: p.piezas.find((y) => y.id === x.id), p };
+  };
+  // Lo vigente va primero; un fallo o un rechazo solo se muestra si no hay nada más.
+  const deHoy = () => {
+    const l = db.prepare(`SELECT id, estado, tema, error, propuesta_id FROM publicaciones WHERE fecha = ? AND estado <> 'reemplazada' ORDER BY estado IN ('lista','generando') DESC, id DESC`).all(ahoraLima().fecha);
+    const vigentes = l.filter((x) => ['lista', 'generando'].includes(x.estado)).reverse();
+    return vigentes.length ? vigentes : l.slice(0, 1);
+  };
+
+  let motorVisto = { listo: false, detalle: 'Comprobando…' }, vistoEn = 0;
+  const estadoMotor = async () => {
+    if (Date.now() - vistoEn > (motorVisto.listo ? 3e5 : 2e4)) { motorVisto = await motor.comprobar(); vistoEn = Date.now(); }
+    return motorVisto;
+  };
+  const exigirIA = async () => { const m = await estadoMotor(); if (!m.listo) throw fallo(503, m.detalle); };
+  const lanzar = async (origen, { indicacion, formato, propuesta } = {}) => {
+    await exigirIA();
+    const { fecha } = ahoraLima(); // una propuesta se puede preparar antes, pero conserva su día
+    const id = reservar({ fecha: propuesta?.fecha > fecha ? propuesta.fecha : fecha, origen, motor, formato: formato ?? propuesta?.formato, propuesta: propuesta?.id });
+    enTrabajo(`p${id}`, () => generar(id, { motor, indicacion, ...opcionesGenerar }));
+    return id;
+  };
+  const lanzarPlan = async (origen, { indicacion, siguiente } = {}) => {
+    await exigirIA();
+    const id = reservarPlan({ origen, siguiente });
+    enTrabajo('plan', () => generarPlan(id, { motor, indicacion }));
+    return id;
+  };
+  const lanzarEventos = async () => { await exigirIA(); reservarBusqueda(); enTrabajo('eventos', () => buscarEventos({ motor })); };
+  app.locals.tareas = { publicacion: (p) => lanzar('programada', { propuesta: p }), plan: () => lanzarPlan('programada'), eventos: lanzarEventos, metricas: () => medir(6) };
+
+  /** Lo que espera a una persona en cada página. */
+  const pendientes = () => {
+    const { fecha } = ahoraLima(), n = (sql, ...v) => db.prepare(`SELECT count(*) n FROM ${sql}`).get(...v).n;
+    const piezas = `piezas x JOIN publicaciones p ON p.id = x.publicacion_id WHERE p.estado = 'lista' AND x.estado IN ('borrador','error','incierta')`;
+    return {
+      hoy: n(`${piezas} AND p.fecha = ?`, fecha), historial: n(piezas),
+      plan: n(`propuestas r JOIN planes l ON l.id = r.plan_id WHERE l.estado = 'listo' AND r.estado = 'propuesta' AND r.fecha >= ?
+        AND NOT EXISTS (SELECT 1 FROM publicaciones p WHERE p.propuesta_id = r.id AND p.estado IN ('lista','generando'))`, fecha),
+      eventos: n(`eventos WHERE ifnull(fin, inicio) >= ? AND estado <> 'cancelado' AND (estado = 'por confirmar' OR aviso IS NOT NULL)`, fecha),
+    };
+  };
+  app.get('/api/pendientes', (req, res) => res.json(pendientes()));
+  app.get('/api/estado', async (req, res) => {
+    const hoy = deHoy(), pedida = hoy.find((x) => x.id === Number(req.query.p)) ?? hoy[0];
+    res.json({ fecha: ahoraLima().fecha, conClave: acceso.activa(), motor: { nombre: motor.nombre, ...(await estadoMotor()) }, ajustes: leerAjustes(), proxima: proxima(), pendientes: pendientes(),
+      servicios: SERVICIOS, redes: Object.entries(REDES).map(([k, v]) => ({ id: k, nombre: v.nombre, conectada: estaConectada(k) })),
+      hoy: pedida ? presentar(leerPublicacion(pedida.id)) : null, deHoy: hoy.map(({ id, estado, tema, propuesta_id }) => ({ id, estado, tema: tema ?? (propuesta_id ? leerPropuesta(propuesta_id).tema : null) })) });
+  });
+  app.get('/api/publicaciones', (req, res) => {
+    const l = db.prepare('SELECT id, fecha, estado, tema, servicio, error, formato FROM publicaciones ORDER BY fecha DESC, id DESC LIMIT 200').all();
+    const q = db.prepare('SELECT red, estado FROM piezas WHERE publicacion_id = ?');
+    res.json(l.map((p) => ({ ...p, piezas: q.all(p.id).map((x) => ({ ...x, nombre: REDES[x.red].nombre })) })));
+  });
+  app.get('/api/publicaciones/:id', (req, res) => res.json(presentar(buscar(req.params.id))));
+  const deRed = (p, red) => { const x = p.piezas.find((y) => y.red === red); return x && visualDe(p, x); };
+  app.get('/imagen/:id', (req, res) => {
+    const p = buscar(req.params.id);
+    if (!p.carpeta) throw fallo(404, 'Sin imagen.');
+    res.set('Cache-Control', 'no-store');
+    const v = deRed(p, req.query.red), archivo = v?.formato === 'imagen' ? v.archivo : path.join(v?.carpeta ?? p.carpeta, 'imagen.png');
+    if ('descargar' in req.query) res.attachment(`drago-${p.fecha}${v ? `-${req.query.red}` : ''}${path.extname(archivo)}`);
+    res.sendFile(fs.existsSync(archivo) ? archivo : path.join(p.carpeta, 'imagen.png'));
+  });
+
+  app.get(['/video/:id', '/escenas/:id'], (req, res) => {
+    const p = buscar(req.params.id), archivo = req.path.startsWith('/video') ? 'video.mp4' : 'escenas.png';
+    const v = deRed(p, req.query.red), carpeta = v?.carpeta ?? p.carpeta;
+    if (!carpeta || (v ? v.formato !== 'video' : !p.video)) throw fallo(404, 'Sin video.');
+    res.set('Cache-Control', 'no-store');
+    if ('descargar' in req.query) res.attachment(`drago-${p.fecha}.mp4`);
+    res.sendFile(path.join(carpeta, archivo));
+  });
+
+  const Formato = z.enum(['imagen', 'video']);
+  const exigirFormato = (p, formato) => {
+    const no = p.piezas.filter((x) => !admiten([x.red], formato).length).map((x) => REDES[x.red].nombre);
+    if (no.length) throw fallo(409, `${no.join(' y ')} solo admite videos. Quite esa red o use un video.`);
+  };
+  app.post('/api/generar', async (req, res) => {
+    const d = z.object({ indicacion: z.string().trim().max(1000).default(''), formato: Formato.default('imagen') }).parse(req.body);
+    res.status(202).json({ id: await lanzar('manual', d) });
+  });
+  app.post('/api/publicaciones/:id/version', async (req, res) => {
+    const d = z.object({ instruccion: z.string().trim().min(5, 'Escriba qué debe cambiar.').max(1000), investigar: z.boolean(), formato: Formato }).parse(req.body);
+    await exigirIA();
+    const p = buscar(req.params.id);
+    if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    if (p.piezas.some((x) => ['publicada', 'publicando', 'incierta'].includes(x.estado))) throw fallo(409, 'Ya salió, o pudo salir, en alguna red.');
+    const id = reservarVersion(p, { motor, ...d });
+    enTrabajo(`p${id}`, () => generar(id, { motor, investigar: d.investigar || !p.investigacion, ...opcionesGenerar }));
+    res.status(202).json({ id });
+  });
+  // --- Imagen o video de cada red: hacer otro con la IA o subir el propio ---
+  const abierta = (x) => ['borrador', 'error'].includes(x.estado);
+  /** Las redes que reciben el cambio: la elegida y, si se pide, las demás que aún no salen. Lo publicado no se toca. */
+  const destinos = (id, red, formato, todas) => {
+    const p = buscar(id), x = p.piezas.find((y) => y.red === red);
+    if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    if (!x) throw fallo(404, 'Esa red ya no está en esta publicación.');
+    if (!abierta(x)) throw fallo(409, `Ya salió, o pudo salir, en ${REDES[red].nombre}.`);
+    if (formato && !formatosDe(red).includes(formato)) throw fallo(409, red === 'directus' ? 'El artículo de la web solo lleva imagen.' : `${REDES[red].nombre} solo admite videos.`);
+    return { p, redes: [red, ...(todas ? p.piezas.filter((y) => y.red !== red && abierta(y) && (!formato || formatosDe(y.red).includes(formato))).map((y) => y.red) : [])] };
+  };
+  /** Comprueba otra vez y cambia archivos y datos de una vez, sin esperas en medio. */
+  const ponerVisual = async (id, red, todas, temporal, visual, puntoDe) => {
+    const { p, redes } = destinos(id, red, visual.formato, todas), listas = redes.filter((r) => fs.existsSync(path.join(temporal, r)));
+    const nuevos = listas.map((r) => { const v = puntoDe(r); return { ...v, punto: `${v.punto} de ${REDES[r].nombre}`, red: r, visual: true }; }), q = db.prepare('UPDATE piezas SET visual = ? WHERE publicacion_id = ? AND red = ?');
+    for (const r of listas) { colocar(path.join(temporal, r), carpetaDeRed(p, r)); q.run(JSON.stringify(visual), p.id, r); }
+    actualizar(p.id, { verificacion: [...p.verificacion.filter((v) => !(v.visual && listas.includes(v.red))), ...nuevos] });
+    await exportar(p.id);
+    return presentar(leerPublicacion(p.id));
+  };
+  const Red = z.enum(Object.keys(REDES)), Todas = z.boolean().default(false);
+  app.post('/api/publicaciones/:id/visual', async (req, res) => {
+    const d = z.object({ red: Red, formato: Formato, instruccion: z.string().trim().max(1000).default(''), todas: Todas }).parse(req.body), { p, redes } = destinos(req.params.id, d.red, d.formato, d.todas), clave = `v${p.id}`;
+    await exigirIA();
+    if (avance(clave)) throw fallo(409, 'Ya se está haciendo otra imagen u otro video de esta publicación.');
+    const temporal = carpetaTemporal(p.carpeta), en = (r) => path.join(temporal, r), avisos = {};
+    try {
+      let r;
+      const renderizar = opcionesGenerar.renderizar ?? renderizarReal;
+      try {
+        r = await enTrabajo(clave, async () => {
+          fs.mkdirSync(en(d.red));
+          const hecho = await rehacer(p, { ...d, motor, carpeta: en(d.red), renderizar, grabar: opcionesGenerar.grabar });
+          // Las demás llevan el mismo contenido en su medida: se dibujan sin volver a usar la IA.
+          for (const otra of redes.slice(1)) {
+            if (d.formato === 'video' || medidaDe(otra) === medidaDe(d.red)) fs.cpSync(en(d.red), en(otra), { recursive: true });
+            else { fs.mkdirSync(en(otra)); avisos[otra] = await renderizar(hecho.contenido, en(otra), medidaDe(otra)); }
+          }
+          return hecho;
+        });
+      } catch (e) {
+        if (e instanceof Cancelado) throw fallo(409, 'Se canceló. La publicación queda como estaba.');
+        console.error(`[visual ${p.id}]`, e.message); throw fallo(502, explicar(e));
+      }
+      res.json(await ponerVisual(p.id, d.red, d.todas, temporal, { formato: d.formato, alt: r.alt, contenido: r.contenido },
+        (x) => (avisos[x]?.length ? { ...r.punto, sustento: `${r.punto.sustento} Revise también: ${avisos[x].join(' ')}` } : r.punto)));
+    } finally { fs.rmSync(temporal, { recursive: true, force: true }); }
+  });
+  const conArchivo = express.json({ limit: '150mb' });
+  const Archivo = { datos: z.string().min(1, 'Elija un archivo.'), alt: z.string().trim().min(3, 'Describa la imagen o el video en una frase.').max(300) };
+  app.post('/api/publicaciones/:id/archivo', conArchivo, async (req, res) => {
+    const d = z.object({ ...Archivo, red: Red, todas: Todas }).parse(req.body), { p } = destinos(req.params.id, d.red), temporal = carpetaTemporal(p.carpeta), en = (r) => path.join(temporal, r);
+    try {
+      fs.mkdirSync(en(d.red));
+      const m = await prepararArchivo(Buffer.from(d.datos, 'base64'), en(d.red));
+      for (const otra of destinos(p.id, d.red, m.formato, d.todas).redes.slice(1)) fs.cpSync(en(d.red), en(otra), { recursive: true });
+      res.json(await ponerVisual(p.id, d.red, d.todas, temporal, { formato: m.formato, alt: d.alt, contenido: { propio: true, segundos: m.segundos } }, (r) => puntoPropio(m, [r])));
+    } finally { fs.rmSync(temporal, { recursive: true, force: true }); }
+  });
+  /** Una publicación hecha por el equipo: no usa la IA. Pasa por la misma confirmación que las demás. */
+  app.post('/api/propias', conArchivo, async (req, res) => {
+    const d = z.object({ ...Archivo, tema: z.string().trim().min(3, 'Escriba el tema.').max(200), servicio: z.enum(['', ...SERVICIOS]).default(''), texto: z.string().trim().min(1, 'Escriba el texto.').max(3000),
+      redes: z.array(z.enum(Object.keys(REDES))).min(1, 'Elija al menos una red.'), propuesta: z.number().int().optional() }).parse(req.body);
+    const propuesta = d.propuesta ? leerPropuesta(d.propuesta) : null, { fecha: hoy } = ahoraLima(), fecha = propuesta?.fecha > hoy ? propuesta.fecha : hoy;
+    if (d.propuesta && propuesta?.estado !== 'propuesta') throw fallo(409, 'Esa propuesta ya no está disponible.');
+    const redes = [...new Set(d.redes)], id = reservar({ fecha, origen: 'propia', motor: { nombre: 'equipo' }, propuesta: propuesta?.id });
+    let carpeta;
+    try {
+      carpeta = await crearCarpeta(fecha, id);
+      const m = await prepararArchivo(Buffer.from(d.datos, 'base64'), carpeta);
+      exigirFormato({ piezas: redes.map((red) => ({ red })) }, m.formato);
+      const q = db.prepare('INSERT INTO piezas (publicacion_id, red, texto, editada) VALUES (?, ?, ?, 1)');
+      db.exec('BEGIN');
+      try {
+        for (const red of redes) q.run(id, red, d.texto);
+        actualizar(id, { estado: 'lista', paso: null, formato: m.formato, tema: d.tema, servicio: d.servicio || (propuesta?.servicio ?? ''), alt: d.alt, carpeta, video: m.formato === 'video' ? { propio: true, segundos: m.segundos } : null,
+          verificacion: [{ punto: 'Contenido del equipo', resultado: 'POR CONFIRMAR', confirmado: false, sustento: 'Lo escribió el equipo. La IA no lo investigó ni lo verificó: confirme datos, cifras y fuentes, y que no nombra clientes ni promete resultados.' }, puntoPropio(m, redes)] });
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+    } catch (e) { // no queda una publicación a medias
+      db.prepare('DELETE FROM publicaciones WHERE id = ?').run(id);
+      if (carpeta) fs.rmSync(carpeta, { recursive: true, force: true });
+      throw e;
+    }
+    await exportar(id);
+    res.status(201).json({ id });
+  });
+  app.post('/api/publicaciones/:id/descartar', (req, res) => {
+    const { motivo } = z.object({ motivo: z.string().trim().max(500).default('') }).parse(req.body);
+    const p = buscar(req.params.id);
+    if (p.estado !== 'lista') throw fallo(409, 'Solo se rechaza una publicación lista.');
+    if (p.piezas.some((x) => ['publicada', 'publicando', 'incierta'].includes(x.estado))) throw fallo(409, 'No se puede rechazar: ya salió, o pudo salir, en alguna red.');
+    actualizar(p.id, { estado: 'descartada', rechazo: motivo });
+    res.json({ ok: true });
+  });
+  app.put('/api/piezas/:id', async (req, res) => {
+    const { texto } = z.object({ texto: z.string().trim().min(1, 'El texto está vacío.').max(3000, 'El texto supera los 3000 caracteres.') }).parse(req.body);
+    const { x, p } = buscarPieza(req.params.id);
+    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Este texto ya no se puede editar.');
+    if (texto !== x.texto) db.prepare('UPDATE piezas SET texto = ?, editada = 1 WHERE id = ?').run(texto, x.id);
+    await exportar(p.id);
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  /** La IA escribe el texto de una red; después una persona debe confirmar que no cambió los datos. */
+  const adaptar = async (p, red, guardar) => {
+    await exigirIA();
+    const clave = `t${p.id}`;
+    if (avance(clave)) throw fallo(409, 'Ya se está escribiendo un texto de esta publicación.');
+    let texto;
+    try { texto = await enTrabajo(clave, () => escribirPara(p, red, { motor })); } catch (e) {
+      if (e instanceof Cancelado) throw fallo(409, 'Se canceló. No se cambió ningún texto.');
+      console.error(`[texto ${red}]`, e.message); throw fallo(502, explicar(e));
+    }
+    const ahora = buscar(p.id); // mientras escribía pudo cambiar
+    if (ahora.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    guardar(ahora, texto);
+    const punto = `Texto de ${REDES[red].nombre} escrito aparte por la IA`;
+    actualizar(p.id, { verificacion: [...ahora.verificacion.filter((v) => v.punto !== punto), { punto, resultado: 'POR CONFIRMAR', confirmado: false,
+      sustento: 'Usa los datos de los textos ya verificados, pero se escribió después de la verificación. Compare fechas, cifras, nombres y condiciones con los demás.' }] });
+    await exportar(p.id);
+    return presentar(leerPublicacion(p.id));
+  };
+  // Suma una red a una publicación lista, con un texto propio para esa red.
+  app.post('/api/publicaciones/:id/piezas', async (req, res) => {
+    const { red } = z.object({ red: z.enum(Object.keys(REDES)) }).parse(req.body), p = buscar(req.params.id);
+    if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    if (!admiten([red], p.formato).length) throw fallo(409, `${REDES[red].nombre} solo admite videos.`);
+    const libre = (q) => { if (q.piezas.some((x) => x.red === red)) throw fallo(409, `${REDES[red].nombre} ya está en esta publicación.`); };
+    libre(p);
+    res.status(201).json(await adaptar(p, red, (q, texto) => { libre(q); db.prepare('INSERT INTO piezas (publicacion_id, red, texto) VALUES (?, ?, ?)').run(q.id, red, texto); }));
+  });
+  app.post('/api/piezas/:id/reescribir', async (req, res) => {
+    const { x, p } = buscarPieza(req.params.id);
+    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Este texto ya no se puede cambiar.');
+    res.json(await adaptar(p, x.red, (q, texto) => {
+      const t = db.prepare(`UPDATE piezas SET texto = ?, editada = 0 WHERE id = ? AND texto = ? AND estado IN ('borrador','error')`).run(texto, x.id, x.texto);
+      if (!t.changes) throw fallo(409, 'El texto cambió mientras la IA escribía. Se conserva el suyo.');
+    }));
+  });
+  app.delete('/api/piezas/:id', (req, res) => {
+    const { x, p } = buscarPieza(req.params.id);
+    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Ya salió, o pudo salir, en esa red.');
+    if (p.piezas.length === 1) throw fallo(409, 'Es la única red. Si no la quiere, rechace la publicación.');
+    db.prepare('DELETE FROM piezas WHERE id = ?').run(x.id);
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  app.post('/api/publicaciones/:id/verificacion/:n', async (req, res) => {
+    const { confirmado } = z.object({ confirmado: z.boolean() }).parse(req.body);
+    const p = buscar(req.params.id), v = p.verificacion[Number(req.params.n)];
+    if (!v || p.estado !== 'lista') throw fallo(404, 'No existe ese punto.');
+    v.confirmado = confirmado;
+    actualizar(p.id, { verificacion: p.verificacion });
+    await exportar(p.id);
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+
+  // Única puerta hacia las redes. Exige la huella exacta de lo que la persona vio al confirmar.
+  app.post('/api/piezas/:id/publicar', async (req, res) => {
+    const d = z.object({ huella: z.string(), modo: z.enum(['red', 'manual']), canal: z.string().max(100).optional() }).parse(req.body);
+    const { x, p } = buscarPieza(req.params.id);
+    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Esta pieza ya se publicó o se está publicando.');
+    if (d.huella !== huella(x, p)) throw fallo(409, 'El contenido cambió desde que lo revisó. Vuelva a revisarlo.');
+    const pend = faltan(p, x);
+    if (pend) throw fallo(409, `Faltan confirmar ${pend} puntos de la verificación.`);
+    const bloqueo = revisarTexto(x.red, x.texto, clientesReservados()).find((a) => a.nivel === 'bloquea');
+    if (bloqueo) throw fallo(409, bloqueo.texto);
+    const cerrar = (estado, via, enlace, error) => db.prepare(`UPDATE piezas SET estado = ?, via = ?, enlace = ?, error = ?, publicada_en = CASE WHEN ? = 'publicada' THEN datetime('now') END WHERE id = ?`)
+      .run(estado, via, enlace, error, estado, x.id);
+
+    if (d.modo === 'manual') cerrar('publicada', 'manual', null, null);
+    else {
+      if (d.canal && viaDe(x.red, d.canal)?.canal !== d.canal) throw fallo(409, 'La cuenta que eligió ya no está disponible. Revísela en Ajustes.');
+      if (!d.canal && !estaConectada(x.red)) throw fallo(409, `${REDES[x.red].nombre} no está conectada.`);
+      // Toma exclusiva: dos clics o dos pestañas no publican dos veces.
+      const t = db.prepare(`UPDATE piezas SET estado = 'publicando', error = NULL, envio = NULL WHERE id = ? AND estado IN ('borrador','error')`).run(x.id);
+      if (!t.changes) throw fallo(409, 'Esta pieza ya se está publicando.');
+      const v = visualDe(p, x);
+      try {
+        cerrar('publicada', 'red', await publicar(x.red, { texto: x.texto, alt: v.alt, carpeta: v.carpeta, imagen: v.imagen, formato: v.formato, titulo: p.tema, resumen: v.contenido?.bajada ?? p.imagen?.bajada, fecha: p.fecha, canal: d.canal }), null);
+      } catch (e) {
+        console.error(`[${x.red}]`, e.message);
+        if (e.rechazada) cerrar('error', 'red', null, `${REDES[x.red].nombre} no lo publicó: ${e.message}`);
+        else {
+          cerrar('incierta', 'red', null, e.envio ? e.message : `No se sabe si llegó a publicarse: ${e.message}`);
+          if (e.envio) db.prepare('UPDATE piezas SET envio = ? WHERE id = ?').run(e.envio, x.id);
+        }
+      }
+    }
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  // Pregunta una vez a Buffer cómo terminó un envío. Lo pide la persona; nunca se repite solo.
+  const comprobada = new Map();
+  app.post('/api/piezas/:id/comprobar', async (req, res) => {
+    const { x, p } = buscarPieza(req.params.id);
+    if (x.estado !== 'incierta' || !x.envio) throw fallo(409, 'Esta pieza no tiene un envío por comprobar.');
+    if (Date.now() - (comprobada.get(x.id) ?? 0) < 30000) throw fallo(429, 'La acaba de comprobar. Espere medio minuto para no gastar consultas de Buffer.');
+    comprobada.set(x.id, Date.now());
+    const cerrar = db.prepare(`UPDATE piezas SET estado = ?, enlace = ?, error = ?, publicada_en = CASE WHEN ?1 = 'publicada' THEN datetime('now') END WHERE id = ? AND estado = 'incierta'`);
+    try { cerrar.run('publicada', await comprobar(x.envio), null, x.id); } catch (e) {
+      if (e.fallida) cerrar.run('error', null, `${REDES[x.red].nombre} no lo publicó: ${e.message}`, x.id);
+      else if (!e.envio) throw fallo(502, `No se pudo comprobar: ${e.message}`);
+    }
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  app.post('/api/piezas/:id/resolver', (req, res) => {
+    const { publicada } = z.object({ publicada: z.boolean() }).parse(req.body);
+    const { x, p } = buscarPieza(req.params.id);
+    if (x.estado !== 'incierta') throw fallo(409, 'Esta pieza no está en duda.');
+    db.prepare(`UPDATE piezas SET estado = ?, error = NULL, publicada_en = CASE WHEN ? THEN datetime('now') END WHERE id = ?`).run(publicada ? 'publicada' : 'borrador', publicada ? 1 : 0, x.id);
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  app.put('/api/ajustes', (req, res) => {
+    const a = z.object({ activo: z.boolean(), hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'La hora no es válida.'), dias: z.array(z.number().int().min(0).max(6)),
+      plan_activo: z.boolean(), plan_dia: z.number().int().min(0).max(6), plan_hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'La hora no es válida.'), eventos_activo: z.boolean(), redes: z.array(z.enum(Object.keys(REDES))).min(1, 'Deje al menos una red.') }).partial().parse(req.body);
+    res.json({ ajustes: guardarAjustes(a.redes ? { ...a, redes_elegidas: true } : a), proxima: proxima() });
+  });
+
+  // --- Cancelar un trabajo de la IA: plan, eventos, p<publicación> o c<conversación> ---
+  app.post('/api/trabajos/:clave/cancelar', async (req, res) => {
+    if (!await cancelar(req.params.clave)) throw fallo(409, 'Ese trabajo ya terminó.');
+    res.json({ ok: true });
+  });
+
+  // --- Plan semanal ---
+  app.get('/api/plan', (req, res) => res.json(verPlanes()));
+  app.post('/api/plan', async (req, res) => {
+    const d = z.object({ indicacion: z.string().trim().max(1000).default(''), siguiente: z.boolean().default(false) }).parse(req.body);
+    res.status(202).json({ id: await lanzarPlan('manual', d) });
+  });
+  const propuestaDe = (req) => leerPropuesta(Number(req.params.id)) ?? (() => { throw fallo(404, 'No existe esa propuesta.'); })();
+  app.post('/api/propuestas/:id/generar', async (req, res) => {
+    const p = propuestaDe(req);
+    if (p.estado !== 'propuesta') throw fallo(409, 'Esa propuesta fue rechazada.');
+    res.status(202).json({ id: await lanzar('manual', { propuesta: p }) });
+  });
+  app.post('/api/propuestas/:id/estado', (req, res) => {
+    const d = z.object({ estado: z.enum(['propuesta', 'rechazada']), motivo: z.string().trim().max(500).default('') }).parse(req.body), p = propuestaDe(req);
+    db.prepare('UPDATE propuestas SET estado = ?, motivo = ? WHERE id = ?').run(d.estado, d.motivo, p.id);
+    res.json({ ok: true });
+  });
+
+  // --- Consultas al agente ---
+  app.get('/api/consultas', (req, res) => res.json(verConversaciones()));
+  app.get('/api/consultas/:n', (req, res) => res.json(verConversacion(Number(req.params.n))));
+  app.post('/api/consultas', async (req, res) => {
+    const d = z.object({ texto: z.string().trim().min(3, 'Escriba su consulta.').max(2000), conversacion: z.number().int().positive().optional() }).parse(req.body);
+    await exigirIA();
+    const r = preguntar(d);
+    enTrabajo(`c${r.conversacion}`, () => responder(r.id, { motor }));
+    res.status(202).json(r);
+  });
+
+  // --- Analítica ---
+  app.get('/api/analitica', (req, res) => res.json(mediciones()));
+  app.post('/api/analitica/actualizar', async (req, res) => { await actualizarTodo(); res.json(mediciones()); });
+
+  // --- Calendario de eventos ---
+  const verEventos = () => ({ hoy: ahoraLima().fecha, tarea: verTarea(), eventos: todos() });
+  const eventoDe = (req) => todos().find((e) => e.id === Number(req.params.id)) ?? (() => { throw fallo(404, 'No existe ese evento.'); })();
+  const sinDuplicar = (e) => { const x = duplicadoDe(e, todos()); if (x) throw fallo(409, `Ya está registrado como "${x.nombre}" (${x.inicio}).`); };
+  app.get('/api/eventos', (req, res) => res.json(verEventos()));
+  app.post('/api/eventos', (req, res) => { const e = Evento.parse(req.body); sinDuplicar(e); crearEvento(e, 'equipo'); res.status(201).json(verEventos()); });
+  app.post('/api/eventos/buscar', async (req, res) => { await lanzarEventos(); res.status(202).json(verEventos()); });
+  app.post('/api/eventos/archivo', express.json({ limit: '8mb' }), async (req, res) => {
+    const d = z.object({ nombre: z.string().max(260), datos: z.string(), guardar: z.boolean() }).parse(req.body);
+    const { eventos, errores } = await leerArchivo(d.nombre, Buffer.from(d.datos, 'base64'));
+    if (!d.guardar) { const l = todos(); return res.json({ errores, eventos: eventos.map((e) => ({ ...e, yaEsta: duplicadoDe(e, l)?.nombre ?? null })) }); }
+    const cuenta = { nuevo: 0, actualizado: 0, igual: 0 };
+    db.exec('BEGIN');
+    try { for (const e of eventos) cuenta[consolidar(e, 'archivo').resultado]++; db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+    res.json({ cuenta, errores, ...verEventos() });
+  });
+  app.put('/api/eventos/:id', (req, res) => {
+    const x = eventoDe(req), e = Evento.parse(req.body);
+    sinDuplicar({ ...e, id: x.id });
+    guardarEvento(x.id, e);
+    db.prepare(`UPDATE eventos SET origen = 'equipo' WHERE id = ?`).run(x.id);
+    res.json(verEventos());
+  });
+  app.delete('/api/eventos/:id', (req, res) => { db.prepare('DELETE FROM eventos WHERE id = ?').run(eventoDe(req).id); res.json(verEventos()); });
+
+  // --- Conexiones. Las respuestas nunca incluyen los secretos ---
+  const verConexiones = () => {
+    const red = acceso.red();
+    return { grupos: describir(), buffer: verBuffer(), directus: verDirectus(), pruebas: interno.leer('PRUEBAS') ?? {}, consumo: verConsumo(), acceso: { conClave: acceso.activa(), abierta: !esLocal(red.host), puerto: red.puerto, fija: EN_SERVIDOR,
+      reiniciar: red.host !== enMarcha.host || red.puerto !== enMarcha.puerto } };
+  };
+  const grupoDe = (req) => { if (!Object.hasOwn(GRUPOS, req.params.grupo)) throw fallo(404, 'No existe esa conexión.'); return req.params.grupo; };
+  // El último resultado se recuerda, para que al volver a entrar se sepa qué está conectado sin gastar otra consulta.
+  const anotarPrueba = (g, r) => { const p = { ...interno.leer('PRUEBAS') }; if (r) p[g] = { ok: r.ok, detalle: r.detalle }; else delete p[g]; interno.guardar('PRUEBAS', p); return r; };
+  const probarGrupo = async (g) => anotarPrueba(g, await probarSinAnotar(g));
+  const probarSinAnotar = async (g) => {
+    if (['google', 'meta_ads'].includes(g)) return probarFuente(g);
+    if (g !== 'ia') { const r = await probar(g); if (r.ok && !g.startsWith('buffer') && g !== 'directus') medir(0).catch((e) => console.error('[métricas]', e.message)); return r; }
+    vistoEn = 0;
+    const m = await estadoMotor();
+    return { ok: m.listo, detalle: m.listo ? `La IA responde con el modelo ${motor.nombre}.` : m.detalle };
+  };
+  app.get('/api/conexiones', (req, res) => res.json(verConexiones()));
+  app.put('/api/conexiones/acceso', (req, res) => {
+    const d = z.object({ actual: z.string().max(200).default(''), nueva: z.string().max(200).default(''), abierta: z.boolean(),
+      puerto: z.number().int().min(1024, 'El puerto va de 1024 a 65535.').max(65535, 'El puerto va de 1024 a 65535.') }).parse(req.body);
+    if (acceso.activa()) exigirClave(d.actual, 403);
+    if (d.nueva && d.nueva.length < 10) throw fallo(400, 'La clave nueva necesita 10 caracteres o más.');
+    if (d.abierta && !d.nueva && !acceso.segura()) throw fallo(400, 'Para abrir la web a otras PCs defina una clave de 10 caracteres o más.');
+    if (d.nueva) { acceso.guardar(d.nueva); secreto = crypto.randomBytes(32); abrirSesion(req, res); } // cierra las demás sesiones
+    acceso.guardarRed({ host: d.abierta ? '0.0.0.0' : '127.0.0.1', puerto: d.puerto });
+    res.json(verConexiones());
+  });
+  app.put('/api/conexiones/buffer/cuenta', (req, res) => {
+    const { red, id } = z.object({ red: z.string(), id: z.string() }).parse(req.body);
+    elegirCanal(red, id);
+    res.json(verConexiones());
+  });
+  app.put('/api/conexiones/directus/destino', async (req, res) => {
+    await elegirDestino(z.object({ coleccion: z.string().max(200), estado: z.string().max(200).optional(), fijos: z.record(z.string().max(200), z.string().max(500)).optional(),
+      campos: z.object(Object.fromEntries(['titulo', 'texto', 'resumen', 'imagen', 'fecha', 'slug', 'alt'].map((k) => [k, z.string().max(200)]))).optional() }).parse(req.body));
+    res.json(verConexiones());
+  });
+  app.put('/api/conexiones/:grupo', async (req, res) => {
+    const g = grupoDe(req);
+    guardarGrupo(g, z.record(z.string(), z.string().max(6000)).parse(req.body));
+    res.json({ prueba: await probarGrupo(g), ...verConexiones() });
+  });
+  app.post('/api/conexiones/:grupo/probar', async (req, res) => res.json({ prueba: await probarGrupo(grupoDe(req)), ...verConexiones() }));
+  app.delete('/api/conexiones/:grupo', (req, res) => { const g = grupoDe(req); quitarGrupo(g); anotarPrueba(g, null); vistoEn = 0; res.json(verConexiones()); });
+
+  // --- Guía de marca e historial del agente anterior ---
+  // --- Versión y actualización ---
+  app.get('/api/sistema', (req, res) => res.json({ version: VERSION, boton: conBoton(), servidor: EN_SERVIDOR, cambios: cambiosLocales }));
+  app.get('/api/sistema/nuevas', async (req, res) => res.json(await versionesNuevas()));
+  app.get('/api/sistema/actualizacion', (req, res) => res.json({ ...estadoActualizacion(), version: VERSION }));
+  app.post('/api/sistema/actualizar', (req, res) => {
+    if (!conBoton()) throw fallo(409, 'El botón de actualizar no está activado. En el servidor ejecute: sudo marketa ui-update enable');
+    if (['pedida', 'en curso'].includes(estadoActualizacion().estado)) throw fallo(409, 'Ya hay una actualización en curso.');
+    if (hayTrabajos()) throw fallo(409, 'La IA está trabajando y la actualización cortaría ese trabajo. Espere a que termine o cancélelo.');
+    pedirActualizacion();
+    res.json({ ok: true });
+  });
+
+  const verMarca = () => { const h = historialImportado(), l = leerHistorial(h); return { marca: guiaDeMarca(), historial: h, temas: l.temas.length, ignoradas: l.ignoradas.slice(0, 5), logo: !!rutaLogo(), reservados: clientesReservados() }; };
+  app.get('/api/marca', (req, res) => res.json(verMarca()));
+  app.put('/api/marca/logo', (req, res) => {
+    const b = Buffer.from(z.object({ datos: z.string().min(1) }).parse(req.body).datos, 'base64');
+    if (b.length < 24 || b.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw fallo(400, 'El logo no es una imagen PNG.');
+    guardarLogo(b);
+    res.json(verMarca());
+  });
+  app.delete('/api/marca/logo', (req, res) => { guardarLogo(null); res.json(verMarca()); });
+  app.put('/api/marca/reservados', (req, res) => {
+    const { nombres } = z.object({ nombres: z.array(z.string().trim().min(2, 'Cada nombre necesita 2 letras o más.').max(100, 'Un nombre es demasiado largo.')).max(500) }).parse(req.body);
+    guardarReservados([...new Set(nombres)]);
+    res.json(verMarca());
+  });
+  app.put('/api/marca/:archivo', (req, res) => {
+    const archivo = z.enum(['marca', 'historial']).parse(req.params.archivo);
+    const { texto } = z.object({ texto: z.string().max(200000, 'El archivo es demasiado largo.') }).parse(req.body);
+    if (archivo === 'marca' && !texto.trim()) throw fallo(400, 'La guía de marca no puede quedar vacía.');
+    if (texto.includes('\0')) throw fallo(400, 'El archivo no es de texto.');
+    guardarDocumento(archivo, texto);
+    res.json(verMarca());
+  });
+
+  app.use('/api', (req, res, next) => next(fallo(404, 'No existe esa ruta.')));
+  app.get(/^\/[^.]*$/, (req, res) => { res.status(404); pagina(req, res); });
+  app.use((e, req, res, next) => {
+    const status = e instanceof z.ZodError ? 400 : e.status ?? 500;
+    if (status === 500) console.error(e);
+    res.status(status).json({ error: e instanceof z.ZodError ? e.issues[0].message : status === 500 ? 'Error interno. Revise la consola del servidor.' : e.message });
+  });
+  return app;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { host, puerto } = accesoGuardado.red();
+  if (!esLocal(host) && !accesoGuardado.segura()) {
+    console.error('Para abrir la web fuera de esta PC defina una clave de acceso de 10 caracteres o más.');
+    process.exit(1);
+  }
+  recuperarTrasReinicio();
+  const motor = crearMotorClaude();
+  const app = crearApp({ motor });
+  app.listen(puerto, host, (e) => {
+    if (e) { console.error(e.message); process.exit(1); }
+    console.log(`Marketa en http://${host}:${puerto} · modelo ${motor.nombre}`);
+    iniciarProgramador(app.locals.tareas);
+  });
+}

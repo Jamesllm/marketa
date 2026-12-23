@@ -1,0 +1,10 @@
+[
+  {"id": "diagnostico-j1939", "url": "https://drago.pe/images/campo/diagnostico-j1939.jpg", "descripcion": "Ingeniero de DRAGO leyendo con una laptop los datos del motor de una retroexcavadora en campo"},
+  {"id": "maquinaria-420e", "url": "https://drago.pe/images/campo/maquinaria-420e.jpg", "descripcion": "Retroexcavadora usada en las pruebas de lectura de datos del motor"},
+  {"id": "nodo-arrozal", "url": "https://drago.pe/images/campo/nodo-arrozal.jpg", "descripcion": "Nodo solar de INDUXA Agro con trampa UV-A al borde de un arrozal"},
+  {"id": "montaje-en-campo", "url": "https://drago.pe/images/campo/montaje-en-campo.jpg", "descripcion": "Equipo de DRAGO armando estaciones INDUXA Agro en el campo"},
+  {"id": "equipo-instalacion", "url": "https://drago.pe/images/campo/equipo-instalacion.jpg", "descripcion": "Equipo de DRAGO junto a los postes solares recién instalados"},
+  {"id": "trampa-capturas", "url": "https://drago.pe/images/campo/trampa-capturas.jpg", "descripcion": "Bandeja de la trampa UV-A con los insectos capturados en una noche"},
+  {"id": "estaciones-de-noche", "url": "https://drago.pe/images/campo/estaciones-de-noche.jpg", "descripcion": "Estaciones INDUXA Agro con luz UV-A funcionando de noche"},
+  {"id": "desk-equipos", "url": "https://drago.pe/images/induxa/desk-equipos.jpg", "descripcion": "Lista de equipos en INDUXA Desk con estado, puntaje de salud y disco libre", "encuadre": "left top"}
+]

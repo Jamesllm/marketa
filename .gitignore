@@ -1,0 +1,16 @@
+node_modules/
+*.log
+
+# Claves y datos del equipo: nunca al repositorio
+.env
+.env.*
+!.env.example
+datos/
+marca/
+publicaciones/
+respaldos/
+*.tar.gz
+*.db
+
+# Ajustes locales del editor y del asistente
+.claude/

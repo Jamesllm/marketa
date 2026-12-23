@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>DRAGO</title>
+<style>
+@font-face{font-family:Geist;src:url("{{fuente}}") format("woff2");font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html{--e:1}
+html,body{width:1600px;height:900px;overflow:hidden}
+body{font-family:Geist,"Segoe UI",sans-serif;background:#0a1628;color:#fff;display:grid;grid-template-columns:760px 840px}
+img{display:block;width:840px;height:900px;object-fit:cover}
+section{height:900px;padding:88px 60px 80px 130px;display:flex;flex-direction:column}
+.marca{font-size:34px;font-weight:700;letter-spacing:.08em}
+.texto{margin:auto 0}
+h1{padding-bottom:.16em;font-size:calc(var(--e)*70px);line-height:1.06;font-weight:650;letter-spacing:-.03em;text-wrap:balance}
+.bajada{font-size:calc(var(--e)*31px);line-height:1.38;color:#c3ccd6;margin-top:12px;text-wrap:pretty}
+.dato{display:flex;align-items:center;gap:24px;font-size:calc(var(--e)*27px);line-height:1.28;color:#c3ccd6}
+.dato strong{font-size:calc(var(--e)*84px);line-height:1;font-weight:650;letter-spacing:-.04em;color:#00b8c4}
+</style></head><body>
+<section data-caja="texto"><p class="marca">DRAGO</p><div class="texto"><h1 data-caja="título">{{titulo}}</h1><p class="bajada" data-caja="bajada">{{bajada}}</p></div>{{dato}}</section>
+<img src="{{foto}}" alt="" style="object-position:{{encuadre}}">
+</body></html>

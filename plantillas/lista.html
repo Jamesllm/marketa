@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>DRAGO</title>
+<style>
+@font-face{font-family:Geist;src:url("{{fuente}}") format("woff2");font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1350px}
+body{font-family:Geist,"Segoe UI",sans-serif;background:#f4f6f8;color:#0a1628;display:flex;flex-direction:column;padding:72px 80px 0}
+.marca{font-size:40px;font-weight:700;letter-spacing:.08em}
+h1{padding-bottom:.16em;font-size:82px;line-height:1.04;font-weight:650;letter-spacing:-.03em;margin-top:64px;text-wrap:balance}
+.bajada{font-size:34px;line-height:1.35;color:#3d4a5c;margin-top:14px;text-wrap:pretty}
+ol{list-style:none;counter-reset:n;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;padding:28px 0}
+li{counter-increment:n;display:grid;grid-template-columns:76px 1fr;align-items:baseline;padding:23px 0;border-top:2px solid #d3dae1;font-size:37px;line-height:1.25;font-weight:500}
+li::before{content:counter(n);color:#00707d;font-weight:650}
+footer{margin:0 -80px;padding:34px 80px;background:#0a1628;color:#fff;font-size:30px;display:flex;justify-content:space-between}
+footer span:first-child{color:#00b8c4;font-weight:600}
+@media (min-height:1900px){html,body{height:1920px}body{padding-top:150px}footer{padding-bottom:330px}}
+</style></head><body>
+<p class="marca">DRAGO</p>
+<h1 data-caja="título">{{titulo}}</h1>
+<p class="bajada" data-caja="bajada">{{bajada}}</p>
+<ol data-caja="puntos">{{puntos}}</ol>
+<footer><span>drago.pe/contacto</span><span>WhatsApp 980 547 955</span></footer>
+</body></html>
