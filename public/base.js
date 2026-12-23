@@ -13,8 +13,11 @@ export function h(tag, props = {}, ...hijos) {
   e.append(...hijos.flat().filter((x) => x != null && x !== false));
   return e;
 }
+/** Quién usa la web. El servidor comprueba cada permiso; aquí solo se evita mostrar lo que no podrá hacer. */
+export const sesion = { yo: null };
+export const puede = (...l) => l.some((p) => sesion.yo?.permisos.includes(p));
 /** Cada página tiene su dirección: /plan, /eventos, /publicaciones/12. */
-export const PAGINAS = { hoy: 'Hoy', plan: 'Plan', consultas: 'Consultas', eventos: 'Eventos', resultados: 'Resultados', historial: 'Historial', marca: 'Marca', ajustes: 'Ajustes', publicaciones: 'Historial' };
+export const PAGINAS = { hoy: 'Hoy', plan: 'Plan', consultas: 'Consultas', eventos: 'Eventos', resultados: 'Resultados', historial: 'Historial', marca: 'Marca', ajustes: 'Ajustes', usuarios: 'Usuarios', auditoria: 'Auditoría', publicaciones: 'Historial' };
 export const ruta = () => location.pathname.replace(/^\/|\/$/g, '') || 'hoy';
 export function navegar(a) {
   if (a === location.pathname) return;
@@ -37,12 +40,13 @@ export async function api(ruta, metodo = 'GET', cuerpo) {
     .catch(() => { throw new Error('No hay conexión con el servidor.'); });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && ruta !== 'entrar') { window.dispatchEvent(new Event('sin-sesion')); throw Object.assign(new Error('Inicie sesión.'), { silencio: true }); }
-  if (metodo !== 'GET' && ruta !== 'entrar') window.dispatchEvent(new Event('cambio'));
+  if (j.cambiar) { window.dispatchEvent(new Event('clave-temporal')); throw Object.assign(new Error(j.error), { silencio: true }); }
+  if (metodo !== 'GET' && !['entrar', 'salir'].includes(ruta)) window.dispatchEvent(new Event('cambio'));
   if (!r.ok) throw new Error(j.error || 'Algo falló en el servidor.');
   return j;
 }
 export const giro = () => h('span', { className: 'giro', 'aria-hidden': 'true' });
-const HACIENDO = { Guardar: 'Guardando', Buscar: 'Buscando', Generar: 'Iniciando', Preparar: 'Iniciando', Probar: 'Probando', Comprobar: 'Comprobando', Cancelar: 'Cancelando', Quitar: 'Quitando', Copiar: 'Copiando', Consultar: 'Enviando', Actualizar: 'Actualizando', Cargar: 'Cargando',
+const HACIENDO = { Guardar: 'Guardando', Buscar: 'Buscando', Generar: 'Iniciando', Preparar: 'Iniciando', Probar: 'Probando', Comprobar: 'Comprobando', Cancelar: 'Cancelando', Quitar: 'Quitando', Copiar: 'Copiando', Consultar: 'Enviando', Cambiar: 'Guardando', Cerrar: 'Cerrando', Actualizar: 'Actualizando', Cargar: 'Cargando',
   Eliminar: 'Eliminando', Subir: 'Subiendo', Crear: 'Creando', Rechazar: 'Rechazando', Recuperar: 'Recuperando', Continuar: 'Guardando', Reescribir: 'Escribiendo', Escribir: 'Escribiendo', Ingresar: 'Ingresando', 'Sí,': 'Publicando' };
 /** Barra superior: alguna acción sigue en marcha, aunque se haya iniciado desde una lista o un archivo. */
 let enMarcha = 0;
@@ -70,7 +74,7 @@ export const intentar = (f) => async (ev) => {
   try { await conBarra(() => f(ev)); } catch (e) { if (!e.silencio) avisar(e.message, true); } finally { soltar(); }
 };
 /** Corta de verdad el trabajo de la IA; lo ya consumido no se recupera. */
-export const botonCancelar = (clave, alCancelar) => h('button', { type: 'button', className: 'cancelar', onclick: intentar(async () => {
+export const botonCancelar = (clave, alCancelar) => puede('ia') && h('button', { type: 'button', className: 'cancelar', onclick: intentar(async () => {
   if (!confirm('¿Cancelar este trabajo? Se pierde lo avanzado, y lo que la IA ya consumió sí se cobra.')) return;
   await api(`trabajos/${clave}/cancelar`, 'POST');
   vistos.clear(); await alCancelar(); avisar('Cancelado. La IA dejó de trabajar en esto.');

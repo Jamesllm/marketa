@@ -6,6 +6,13 @@ Cada versión publicada toma sus notas de este archivo. La web las muestra en «
 
 ### Nuevo
 - Plan se puede ver como calendario, igual que Eventos, con las propuestas de las últimas semanas planificadas
+- Usuarios con roles (Administrador, Editor, Redactor y Solo lectura) y permisos que se ajustan por persona
+- Auditoría: cada ingreso, publicación y cambio, con quién lo hizo, cuándo y desde qué IP
+- Mi cuenta, al pie del menú: cambiar la contraseña y cerrar la sesión
+
+### Cambios
+- La clave de acceso sigue sirviendo hasta que cree el primer usuario en Usuarios. Desde ese momento se entra con usuario y contraseña
+- `sudo marketa clave [usuario]` da una contraseña temporal a quien olvidó la suya
 
 ## 1.1.1 — 2026-12-23
 

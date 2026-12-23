@@ -14,7 +14,7 @@ export function abrirSqlite(archivo) {
 }
 
 const AHORA = "to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')";
-const CON_ID = ['publicaciones', 'piezas', 'planes', 'mensajes', 'propuestas', 'eventos', 'consumo'];
+const CON_ID = ['publicaciones', 'piezas', 'planes', 'mensajes', 'propuestas', 'eventos', 'consumo', 'usuarios', 'auditoria'];
 const traducidas = new Map();
 export function aPostgres(sql) {
   let t = traducidas.get(sql);
@@ -91,7 +91,7 @@ export function abrirPostgres(c) {
 }
 
 /** En orden: primero las tablas a las que otras hacen referencia. */
-export const TABLAS = ['publicaciones', 'piezas', 'ajustes', 'mediciones', 'planes', 'mensajes', 'propuestas', 'eventos', 'tareas', 'consumo'];
+export const TABLAS = ['publicaciones', 'piezas', 'ajustes', 'mediciones', 'planes', 'mensajes', 'propuestas', 'eventos', 'tareas', 'consumo', 'usuarios', 'auditoria'];
 export const contar = (m) => TABLAS.filter((t) => t !== 'ajustes').reduce((n, t) => n + m.prepare(`SELECT count(*) n FROM ${t}`).get().n, 0);
 /** Pasa todo de una base a otra y reemplaza lo que hubiera. Si algo falla, el destino queda como estaba. */
 export function copiar(de, a) {

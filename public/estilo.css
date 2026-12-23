@@ -68,6 +68,8 @@ main:focus{outline:0}
 .estado-ia{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:8px;color:var(--tinta2);text-decoration:none}
 .estado-ia:hover{color:var(--tinta)}
 .estado-ia .led{margin:0 4px}
+.cuenta{justify-content:flex-start;gap:10px;width:100%;min-height:44px;margin-bottom:4px;padding:0 8px;border-color:transparent;background:none;font-weight:400;text-align:left;color:var(--tinta)}
+.cuenta>span{display:grid;min-width:0;line-height:18px}.cuenta small{font-size:12px;line-height:16px;color:var(--tinta3)}
 .pie-fila{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:8px 4px 0 8px}
 .pie-fila p{white-space:nowrap;font-size:12px;line-height:16px;color:var(--tinta2)}
 .version{display:flex;justify-content:space-between;gap:8px;width:100%;min-height:32px;margin-top:4px;padding:0 8px;border-color:transparent;background:none;font-size:12px;line-height:16px;font-weight:400;color:var(--tinta3)}
@@ -302,6 +304,11 @@ select.corto{width:auto}
 .modos button{min-height:32px;padding:0 12px;border-color:transparent;border-radius:6px;background:none;color:var(--tinta2)}
 .modos button[aria-pressed=true]{background:var(--alzado);color:var(--tinta)}
 .tarjetas .evento,.simple .evento{border:1px solid var(--linea);grid-template-columns:56px minmax(0,1fr) auto}.simple .evento{border:0;padding:0;box-shadow:none;background:none}
+.permisos{display:grid;gap:8px;margin-top:8px}.permisos .check{align-items:flex-start}.permisos span{display:grid}.permisos small{font-size:12px;line-height:16px;color:var(--tinta3)}
+.temporal p{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.temporal code{font:500 16px/24px var(--mono);user-select:all}
+.tabla .mal{color:var(--rojo)}.tabla .detalle{color:var(--tinta2);overflow-wrap:anywhere}.auditoria td:nth-child(2){overflow-wrap:anywhere}
+.mas-registros:not(:empty){padding:12px 20px;border-top:1px solid var(--linea)}.sin-registros{padding:20px}
+.suelto{padding:20px}.sin-conexiones{grid-template:none!important}
 .fila-titulo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
 .simple .propuesta{grid-template-columns:56px minmax(0,1fr);padding:0;border:0}.simple .propuesta .acciones{grid-column:1/-1;flex-wrap:wrap;margin-top:12px}
 .cal-cabeza{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:16px}.cal-cabeza h2{min-width:176px;font-size:18px;line-height:24px}

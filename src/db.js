@@ -77,6 +77,16 @@ m.exec(`
     entrada INTEGER NOT NULL, salida INTEGER NOT NULL, cache_escrita INTEGER NOT NULL, cache_leida INTEGER NOT NULL, busquedas INTEGER NOT NULL,
     costo REAL, parcial INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY, usuario TEXT NOT NULL UNIQUE, nombre TEXT NOT NULL DEFAULT '', rol TEXT NOT NULL, -- admin | editor | redactor | lector
+    permisos TEXT NOT NULL DEFAULT '[]', clave TEXT NOT NULL, temporal INTEGER NOT NULL DEFAULT 0, activo INTEGER NOT NULL DEFAULT 1,
+    ultimo TEXT, creado TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  -- Quién hizo qué. Guarda el nombre además del número, para que se entienda siempre. Desde la web no se borra.
+  CREATE TABLE IF NOT EXISTS auditoria (
+    id INTEGER PRIMARY KEY, cuando TEXT NOT NULL DEFAULT (datetime('now')), usuario_id INTEGER, usuario TEXT NOT NULL,
+    tipo TEXT NOT NULL, accion TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT ''
+  );
 `);
 
 // Columnas agregadas después de la primera versión.

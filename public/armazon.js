@@ -1,11 +1,15 @@
-import { $, h, dialogo, PAGINAS } from './base.js';
+import { $, h, dialogo, PAGINAS, puede } from './base.js';
 import { icono } from './iconos.js';
 import { pieVersion } from './version.js';
+import { pieCuenta } from './usuarios.js';
 
 const GRUPOS = [
   ['Trabajo', ['hoy', 'plan', 'consultas', 'eventos', 'resultados']],
-  ['Control', ['historial', 'marca', 'ajustes']],
+  ['Control', ['historial', 'marca', 'ajustes', 'usuarios', 'auditoria']],
 ].map(([t, l]) => [t, l.map((id) => [id, PAGINAS[id]])]); // el mismo nombre que titula cada página
+/** Páginas que no son para todos. */
+export const EXIGE = { marca: ['marca'], ajustes: ['ajustes', 'admin'], usuarios: ['admin'], auditoria: ['admin'] };
+const visibles = () => GRUPOS.map(([t, l]) => [t, l.filter(([id]) => !EXIGE[id] || puede(...EXIGE[id]))]);
 const TEMAS = [['sistema', 'Tema del sistema'], ['claro', 'Tema claro'], ['oscuro', 'Tema oscuro']];
 const EN_BARRA = ['hoy', 'plan', 'consultas', 'eventos'];
 
@@ -39,21 +43,22 @@ function proxima(e) {
   return p ? `${p.fecha === e.fecha ? 'Hoy' : corta(p.fecha)}, ${p.hora}` : 'Sin fecha programada';
 }
 const pie = (e) => [
-  h('a', { className: 'estado-ia', href: '/ajustes', onclick: () => dialogo.close() }, h('span', { className: `led ${e.motor.listo ? 'ok' : 'pend'}` }), e.motor.listo ? 'IA conectada' : 'IA sin conectar'),
-  h('div', { className: 'pie-fila' }, h('p', {}, h('small', {}, 'Próxima generación'), proxima(e)), selectorTema()), pieVersion()];
+  pieCuenta(e.yo),
+  h(puede('admin') ? 'a' : 'p', { className: 'estado-ia', ...(puede('admin') && { href: '/ajustes', onclick: () => dialogo.close() }) }, h('span', { className: `led ${e.motor.listo ? 'ok' : 'pend'}` }), e.motor.listo ? 'IA conectada' : 'IA sin conectar'),
+  h('div', { className: 'pie-fila' }, h('p', {}, h('small', {}, 'Próxima generación'), proxima(e)), selectorTema()), pieVersion()].filter(Boolean);
 
 export function pintarArmazon(e, actual) {
   const mas = !EN_BARRA.includes(actual);
   document.body.classList.remove('sin-sesion');
   vistos = e.pendientes ?? {};
-  $('#menu').replaceChildren(...GRUPOS.flatMap((g) => grupo(g, actual)));
+  $('#menu').replaceChildren(...visibles().flatMap((g) => grupo(g, actual)));
   $('#pie').replaceChildren(...pie(e));
   $('#inferior').replaceChildren(
     ...GRUPOS[0][1].filter(([id]) => EN_BARRA.includes(id)).map(([id, t]) => h('a', { href: `/${id}`, 'aria-current': id === actual ? 'page' : null }, h('span', {}, icono(id, 20), hueco(id)), t)),
     h('button', { type: 'button', className: mas ? 'activa' : '', onclick: () => {
       dialogo.setAttribute('aria-labelledby', 'dt');
       dialogo.replaceChildren(h('div', { className: 'simple mas' }, h('h2', { id: 'dt' }, 'Más'),
-        h('nav', { className: 'opciones', 'aria-label': 'Más secciones' }, GRUPOS.flatMap((g) => g[1]).filter(([id]) => !EN_BARRA.includes(id)).map(([id, t]) => fila(id, t, actual))), pie(e)));
+        h('nav', { className: 'opciones', 'aria-label': 'Más secciones' }, visibles().flatMap((g) => g[1]).filter(([id]) => !EN_BARRA.includes(id)).map(([id, t]) => fila(id, t, actual))), pie(e)));
       pintarPendientes(vistos); dialogo.showModal();
     } }, h('span', {}, icono('mas', 20), hueco('historial')), 'Más'));
   pintarPendientes(vistos);

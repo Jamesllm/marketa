@@ -1,5 +1,6 @@
-import { $, h, vista, dialogo, avisar, api, intentar, DIAS, fechaLarga, enlace, led, FORMATO, abrirDialogo, cancelar, giro, alTerminar, conBarra, botonCancelar, textoAvance, selectorFormato, PAGINAS, ruta as rutaActual, navegar } from './base.js';
-import { pintarArmazon, pintarPendientes } from './armazon.js';
+import { $, h, sesion, puede, vista, dialogo, avisar, api, intentar, DIAS, fechaLarga, enlace, led, FORMATO, abrirDialogo, cancelar, giro, alTerminar, conBarra, botonCancelar, textoAvance, selectorFormato, PAGINAS, ruta as rutaActual, navegar } from './base.js';
+import { EXIGE, pintarArmazon, pintarPendientes } from './armazon.js';
+import { pantallaEntrar, pantallaTemporal, verAuditoria, verUsuarios } from './usuarios.js';
 import { icono } from './iconos.js';
 import { marcaRed, tieneMarca } from './marcas.js';
 import { previa } from './previa.js';
@@ -28,8 +29,10 @@ async function ir() {
   document.title = `${PAGINAS[seccion(ruta)] ?? 'Página no encontrada'} · Marketa`;
   try {
     estado = await api(`estado${ruta === 'hoy' && id ? `?p=${Number(id)}` : ''}`);
+    sesion.yo = estado.yo;
     pintarArmazon(estado, seccion(ruta));
-    if (estado.ajustes.redes_elegidas === false) return verBienvenida();
+    if (EXIGE[ruta] && !puede(...EXIGE[ruta])) return vista.replaceChildren(titulo(), h('p', { className: 'motivo' }, 'Su usuario no tiene permiso para esta página. Pídalo a un administrador.'));
+    if (estado.ajustes.redes_elegidas === false && puede('ajustes') && !['usuarios', 'auditoria'].includes(ruta)) return verBienvenida();
     const volver = (ms) => { reloj = setTimeout(ir, ms); };
     if (ruta === 'plan') await verPlan({ estado, volver });
     else if (ruta === 'consultas') await verConsultas({ estado, volver, id: Number(id) || null });
@@ -38,6 +41,8 @@ async function ir() {
     else if (ruta === 'historial') await verHistorial();
     else if (ruta === 'ajustes') await verAjustes();
     else if (ruta === 'marca') await verMarca();
+    else if (ruta === 'usuarios') await verUsuarios({ estado });
+    else if (ruta === 'auditoria') await verAuditoria();
     else if (ruta === 'publicaciones') { pub = await api(`publicaciones/${Number(id)}`); verPublicacion(); }
     else if (ruta === 'hoy') verHoy();
     else vista.replaceChildren(h('div', { className: 'vacio' }, h('h1', {}, 'Esta página no existe'), h('p', { className: 'motivo' }, 'Revise la dirección o vuelva al inicio.'), h('div', {}, h('a', { className: 'boton', href: '/hoy' }, 'Ir a Hoy'))));
@@ -54,7 +59,7 @@ function franjaMotor() {
   if (estado.motor.listo) return null;
   return h('div', { className: 'franja' },
     h('p', {}, h('strong', {}, 'La IA no está conectada. '), estado.motor.detalle),
-    h('p', {}, 'Mientras tanto no se generan publicaciones nuevas. ', h('a', { href: '/ajustes' }, 'Conectarla en Ajustes')));
+    h('p', {}, 'Mientras tanto no se generan publicaciones nuevas. ', puede('admin') ? h('a', { href: '/ajustes' }, 'Conectarla en Ajustes') : 'Un administrador puede conectarla.'));
 }
 
 /** Una casilla por red, con su icono. */
@@ -95,10 +100,10 @@ function verHoy() {
     h('div', { className: 'partida' }, h('div', {}, h('p', { className: 'meta' }, fechaLarga(estado.fecha)),
     h('h2', { className: 'tema' }, pub?.estado === 'descartada' ? 'Rechazó la publicación de hoy' : 'Todavía no hay publicación para hoy'),
     h('p', { className: 'motivo' }, 'La IA busca noticias del sector, elige un tema, escribe los textos, diseña la imagen y verifica las fuentes. Nada se publica sin su confirmación.')),
-    h('form', { className: 'panel', onsubmit: intentar(async () => { await api('generar', 'POST', { indicacion: indicacion.value, formato: formato.value }); await ir(); avisar('Empezó la preparación. Puede seguir usando la web.'); }) },
-      h('label', { className: 'campo' }, h('span', {}, 'Tema o indicación (opcional)'), indicacion),
-      h('label', { className: 'campo' }, h('span', {}, 'Formato'), formato),
-      h('div', { className: 'acciones' }, h('button', { className: 'principal', disabled: !estado.motor.listo }, 'Generar publicación'), h('button', { type: 'button', onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))))));
+    puede('ia', 'editar') && h('form', { className: 'panel', onsubmit: intentar(async () => { await api('generar', 'POST', { indicacion: indicacion.value, formato: formato.value }); await ir(); avisar('Empezó la preparación. Puede seguir usando la web.'); }) },
+      puede('ia') && h('label', { className: 'campo' }, h('span', {}, 'Tema o indicación (opcional)'), indicacion),
+      puede('ia') && h('label', { className: 'campo' }, h('span', {}, 'Formato'), formato),
+      h('div', { className: 'acciones' }, puede('ia') && h('button', { className: 'principal', disabled: !estado.motor.listo }, 'Generar publicación'), puede('editar') && h('button', { type: 'button', onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))))));
 }
 
 
@@ -136,7 +141,7 @@ function verPublicacion() {
         h('p', { className: 'meta' }, [fechaLarga(pub.fecha), pub.servicio, TIPOS[pub.tipo], FORMATO[pub.formato], pub.origen === 'propia' && 'Contenido del equipo', gastoIA(), { descartada: 'Rechazada', reemplazada: 'Reemplazada por otra versión' }[pub.estado]].filter(Boolean).join(' · ')), pub.motivo && h('p', { className: 'motivo' }, pub.motivo),
         pub.instruccion && h('p', { className: 'motivo' }, h('strong', {}, 'Cambio pedido: '), pub.instruccion),
         pub.rechazo && h('p', { className: 'motivo' }, h('strong', {}, 'Motivo del rechazo: '), pub.rechazo)),
-      vigente && !salio && h('div', { className: 'acciones' }, h('button', { disabled: !estado.motor.listo, onclick: pedirVersion }, icono('actualizar'), 'Pedir otra versión'), h('button', { className: 'sutil', onclick: confirmarDescarte }, 'Rechazar'))),
+      vigente && !salio && h('div', { className: 'acciones' }, puede('ia') && h('button', { disabled: !estado.motor.listo, onclick: pedirVersion }, icono('actualizar'), 'Pedir otra versión'), puede('aprobar') && h('button', { className: 'sutil', onclick: confirmarDescarte }, 'Rechazar'))),
     h('div', { className: 'mesa' },
       h('div', { className: 'textos' }, h('section', { className: 'panel', id: 'editor', 'aria-label': 'Textos por red' }), h('div', { id: 'verificacion' })),
       h('aside', { className: 'panel lado' },
@@ -151,9 +156,9 @@ function pintarPrevia() {
   $('#previa').replaceChildren(vistaPrevia.nodo);
   // Siempre a la vista. Si en esta red ya no se puede cambiar, se dice por qué.
   const no = pub.estado !== 'lista' ? 'Esta publicación ya no está vigente.' : !['borrador', 'error'].includes(x.estado) ? `Ya salió, o pudo salir, en ${x.nombre}: esa imagen ya no se cambia desde aquí.${pub.piezas.some((p) => ['borrador', 'error'].includes(p.estado)) ? ' Elija otra red para cambiar la suya.' : ''}` : '';
-  $('#cambiar').replaceChildren(h('div', { className: 'cambiar', role: 'group', 'aria-label': `Cambiar la imagen o el video de ${x.nombre}` },
-    h('button', { disabled: !!no || !estado.motor.listo, onclick: conTextoGuardado(dialogoOtroVisual) }, icono('actualizar'), x.visual.formato === 'video' ? 'Generar otro' : 'Generar otra'),
-    h('button', { disabled: !!no, onclick: conTextoGuardado(dialogoSubir) }, icono('subir'), 'Subir mi archivo'), no && h('p', { className: 'nota' }, no)));
+  $('#cambiar').replaceChildren(!puede('ia', 'editar') ? '' : h('div', { className: 'cambiar', role: 'group', 'aria-label': `Cambiar la imagen o el video de ${x.nombre}` },
+    puede('ia') && h('button', { disabled: !!no || !estado.motor.listo, onclick: conTextoGuardado(dialogoOtroVisual) }, icono('actualizar'), x.visual.formato === 'video' ? 'Generar otro' : 'Generar otra'),
+    puede('editar') && h('button', { disabled: !!no, onclick: conTextoGuardado(dialogoSubir) }, icono('subir'), 'Subir mi archivo'), no && h('p', { className: 'nota' }, no)));
   $('#pie-previa').replaceChildren(h('p', {}, h('strong', {}, 'Texto alternativo: '), x.visual.alt), descargas(x));
 }
 
@@ -203,7 +208,7 @@ function porDonde(x, fija = false) {
     return h('p', { className: 'por-donde' }, led('ok'), marcaRed('buffer', 16), h('span', {}, h('strong', {}, `Conectada con ${de}`), `, cuenta «${s.cuenta}»`));
   }
   if (x.conectada) return h('p', { className: 'por-donde' }, led('ok'), marcaRed(x.red, 16), h('span', {}, h('strong', {}, 'Conexión directa'), ` con ${x.nombre}, sin pasar por Buffer`));
-  return h('p', { className: 'por-donde' }, led(), marcaRed(x.red, 16), h('span', {}, h('strong', {}, 'Sin conectar'), ', se publica a mano. ', h('a', { href: '/ajustes' }, 'Conectar en Ajustes')));
+  return h('p', { className: 'por-donde' }, led(), marcaRed(x.red, 16), h('span', {}, h('strong', {}, 'Sin conectar'), ', se publica a mano. ', puede('admin') && h('a', { href: '/ajustes' }, 'Conectar en Ajustes')));
 }
 
 /** La IA escribe el texto de una red. Mientras tanto se puede cancelar. */
@@ -220,7 +225,7 @@ async function escribir(nombre, pedido) {
 }
 
 function pintarEditor() {
-  const x = pub.piezas.find((p) => p.red === red), editable = pub.estado === 'lista' && ['borrador', 'error'].includes(x.estado), n = x.pendientes;
+  const x = pub.piezas.find((p) => p.red === red), abierta = pub.estado === 'lista' && ['borrador', 'error'].includes(x.estado), editable = abierta && puede('editar'), n = x.pendientes;
   const area = h('textarea', { value: x.texto, readOnly: !editable, maxLength: 3000, 'aria-label': `Texto para ${x.nombre}`, spellcheck: true });
   const guardado = h('span', {}, x.editada ? pub.origen === 'propia' ? 'Texto del equipo' : 'Editado por una persona después de la verificación' : 'Texto de la IA, sin cambios');
   const avisos = h('ul', { className: 'avisos' });
@@ -249,14 +254,15 @@ function pintarEditor() {
   area.addEventListener('input', () => { sucio = true; vistaPrevia.escribir(area.value); guardado.textContent = 'Guardando…'; clearTimeout(t); t = setTimeout(() => guardar().catch(() => {}), 700); });
   area.addEventListener('blur', () => guardar().catch(() => {}));
 
-  const acciones = editable
-    ? [h('button', { className: 'principal', disabled: n > 0, onclick: intentar(async () => { await guardar(); confirmarPublicacion(x.id); }) }, s.conectada ? `Publicar en ${x.nombre}` : `Preparar para ${x.nombre}`),
+  const acciones = abierta
+    ? [puede('publicar') && h('button', { className: 'principal', disabled: n > 0, onclick: intentar(async () => { await guardar(); confirmarPublicacion(x.id); }) }, s.conectada ? `Publicar en ${x.nombre}` : `Preparar para ${x.nombre}`),
       h('button', { onclick: intentar(async () => { await navigator.clipboard.writeText(area.value); avisar('Texto copiado'); }) }, icono('copiar'), 'Copiar texto'),
-      h('button', { className: copia ? 'principal' : '', disabled: !estado.motor.listo, onclick: reescribir }, icono('actualizar'), `Reescribir para ${x.nombre}`),
-      pub.piezas.length > 1 && h('button', { className: 'sutil', onclick: intentar(async () => {
+      puede('ia') && h('button', { className: copia ? 'principal' : '', disabled: !estado.motor.listo, onclick: reescribir }, icono('actualizar'), `Reescribir para ${x.nombre}`),
+      puede('editar') && pub.piezas.length > 1 && h('button', { className: 'sutil', onclick: intentar(async () => {
         if (!confirm(`¿Quitar ${x.nombre} de esta publicación? Se borra su texto.`)) return;
         await guardar(); pub = await api(`piezas/${x.id}`, 'DELETE'); red = pub.piezas[0].red; verPublicacion(); avisar(`${x.nombre} se quitó de esta publicación`);
       }) }, 'Quitar red'),
+      !puede('publicar') && h('span', { className: 'nota' }, 'La publica alguien con ese permiso.'),
       n > 0 && h('span', { className: 'nota' }, n === 1 ? 'Falta confirmar 1 punto de la verificación.' : `Faltan confirmar ${n} puntos de la verificación.`)]
     : [x.enlace && h('a', { className: 'boton', href: x.enlace, target: '_blank', rel: 'noopener' }, icono('abrir'), `Ver en ${x.nombre}`),
       x.estado === 'publicada' && h('span', { className: 'nota' }, x.via === 'manual' ? 'La publicó una persona a mano.' : 'Publicada desde esta web.')];
@@ -264,7 +270,7 @@ function pintarEditor() {
   $('#editor').replaceChildren(
     h('div', { className: 'redes', role: 'tablist' }, pub.piezas.map((p) => h('button', { role: 'tab', 'aria-selected': String(p.red === red),
       onclick: intentar(async () => { await guardar(); red = p.red; pintarEditor(); pintarPrevia(); }) }, led(PIEZA[p.estado][1]), p.nombre, h('small', {}, PIEZA[p.estado][0]))),
-      pub.redesLibres.length > 0 && h('select', { 'aria-label': 'Agregar otra red', disabled: !estado.motor.listo, onchange: intentar(async (ev) => {
+      puede('ia') && pub.redesLibres.length > 0 && h('select', { 'aria-label': 'Agregar otra red', disabled: !estado.motor.listo, onchange: intentar(async (ev) => {
         const nueva = ev.target.value; ev.target.value = '';
         await guardar();
         const { nombre } = pub.redesLibres.find((r) => r.id === nueva);
@@ -272,7 +278,7 @@ function pintarEditor() {
       }) }, h('option', { value: '' }, 'Agregar red'), pub.redesLibres.map((r) => h('option', { value: r.id }, r.nombre)))),
     h('div', { className: 'editor' },
       x.error && h('div', { className: 'franja mal' }, h('p', {}, x.error),
-        x.estado === 'incierta' && h('div', { className: 'acciones' },
+        x.estado === 'incierta' && puede('publicar') && h('div', { className: 'acciones' },
           x.envio && h('button', { className: 'principal', onclick: intentar(async () => {
             pub = await api(`piezas/${x.id}/comprobar`, 'POST'); verPublicacion();
             const y = pub.piezas.find((p) => p.id === x.id);
@@ -280,7 +286,7 @@ function pintarEditor() {
           }) }, 'Comprobar'),
           h('a', { className: 'boton', href: x.abrir, target: '_blank', rel: 'noopener' }, `Abrir ${x.nombre}`),
           h('button', { onclick: resolver(x, true) }, 'Sí se publicó'), h('button', { onclick: resolver(x, false) }, 'No se publicó'))),
-      area, h('div', { className: 'estado-texto' }, guardado), avisos, editable && porDonde(x), h('div', { className: 'acciones' }, acciones)));
+      area, h('div', { className: 'estado-texto' }, guardado), avisos, abierta && porDonde(x), h('div', { className: 'acciones' }, acciones)));
 }
 const resolver = (x, publicada) => intentar(async () => { pub = await api(`piezas/${x.id}/resolver`, 'POST', { publicada }); verPublicacion(); avisar(publicada ? 'Marcada como publicada.' : 'Lista para volver a publicarla.'); });
 
@@ -293,7 +299,7 @@ function pintarVerificacion() {
       h('ul', { className: 'panel puntos' }, pub.verificacion.map((v, i) => h('li', {},
         h('span', { className: 'res' }, led(v.resultado === 'APROBADO' || v.confirmado ? 'ok' : v.resultado === 'FALLA' ? 'mal' : 'pend'), v.confirmado ? 'Confirmado' : { APROBADO: 'Aprobado', FALLA: 'Falla' }[v.resultado] ?? 'Por confirmar'),
         h('div', {}, h('strong', {}, v.punto), h('p', {}, v.sustento),
-          v.resultado !== 'APROBADO' && vigente && h('label', {}, h('input', { type: 'checkbox', checked: v.confirmado,
+          v.resultado !== 'APROBADO' && vigente && h('label', {}, h('input', { type: 'checkbox', checked: v.confirmado, disabled: !puede('aprobar'),
             onchange: intentar(async (ev) => {
               const c = ev.target;
               try { pub = await api(`publicaciones/${pub.id}/verificacion/${i}`, 'POST', { confirmado: c.checked }); } catch (e) { c.checked = !c.checked; throw e; }
@@ -349,7 +355,7 @@ function confirmarDescarte() {
 async function verHistorial() {
   const l = await api('publicaciones');
   const E = { generando: 'Generando', error: 'Falló', descartada: 'Rechazada', reemplazada: 'Reemplazada', cancelada: 'Cancelada' };
-  vista.replaceChildren(h('div', { className: 'encabezado' }, h('h1', {}, PAGINAS.historial), h('div', { className: 'acciones' }, h('button', { onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))),
+  vista.replaceChildren(h('div', { className: 'encabezado' }, h('h1', {}, PAGINAS.historial), puede('editar') && h('div', { className: 'acciones' }, h('button', { onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))),
     l.length ? h('div', { className: 'panel' }, h('table', { className: 'tabla' },
       h('thead', {}, h('tr', {}, ['Fecha', 'Tema', 'Servicio', 'Estado'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, l.map((p) => h('tr', {}, h('td', { className: 'fecha' }, p.fecha.split('-').reverse().join('/')),
@@ -359,13 +365,13 @@ async function verHistorial() {
 }
 
 async function verAjustes() {
-  const a = estado.ajustes, [conexiones, base] = await Promise.all([api('conexiones'), api('base').catch(() => null)]); // null: el servidor aún es de una versión anterior
+  const a = estado.ajustes, admin = puede('admin'), [conexiones, base] = admin ? await Promise.all([api('conexiones'), api('base')]) : [];
   const planActivo = h('input', { type: 'checkbox', checked: a.plan_activo }), planHora = h('input', { type: 'time', value: a.plan_hora, required: true }), eventosActivo = h('input', { type: 'checkbox', checked: a.eventos_activo });
   const planDia = h('select', {}, [1, 2, 3, 4, 5, 6, 0].map((d) => h('option', { value: d, selected: d === a.plan_dia }, DIAS[d][0].toUpperCase() + DIAS[d].slice(1))));
   const activo = h('input', { type: 'checkbox', checked: a.activo }), hora = h('input', { type: 'time', value: a.hora, required: true });
   const dias = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ d, c: h('input', { type: 'checkbox', checked: a.dias.includes(d) }) }));
   const redes = selectorRedes(a.redes);
-  vista.replaceChildren(titulo(), h('div', { className: 'ajustes en-ajustes' },
+  vista.replaceChildren(titulo(), h('div', { className: `ajustes en-ajustes${admin ? '' : ' sin-conexiones'}` },
     h('section', {}, h('h2', {}, 'Redes sociales'),
       h('p', { className: 'meta bajo' }, 'Marketa prepara contenido solo para las marcadas. Lo ya preparado no se borra.'),
       h('form', { className: 'panel', onsubmit: intentar(async () => { await guardarRedes(redes); await ir(); avisar('Redes guardadas'); }) },
@@ -384,8 +390,8 @@ async function verAjustes() {
         h('fieldset', {}, h('legend', {}, 'Días'), h('div', { className: 'dias' }, dias.map((x) => h('label', { className: 'check' }, x.c, DIAS[x.d][0].toUpperCase() + DIAS[x.d].slice(1)))))),
         h('p', { className: 'nota' }, 'Las horas son de Perú. Cada día se preparan las propuestas del plan; si no hay plan, una publicación general. Publicar siempre requiere su confirmación. Si el servidor estaba apagado, el trabajo del día se hace al encenderlo.'),
         h('div', {}, h('button', { className: 'principal' }, 'Guardar')))),
-    h('section', { id: 'acceso' }, seccionAcceso(conexiones.acceso)),
-    h('div', { className: 'columna' }, h('section', { id: 'conexiones' }, seccionConexiones(conexiones)),
+    admin && h('section', { id: 'acceso' }, seccionAcceso(conexiones.acceso)),
+    admin && h('div', { className: 'columna' }, h('section', { id: 'conexiones' }, seccionConexiones(conexiones)),
     base && seccionBase(base),
     h('section', { id: 'version' }, h('h2', {}, 'Versión'), h('p', { className: 'meta bajo' }, 'Qué trae cada versión y si hay una más nueva.'), h('div', { className: 'panel' }, h('button', { type: 'button', onclick: abrirVersion }, icono('actualizar'), 'Ver versión y actualizar'))))));
 }
@@ -523,15 +529,16 @@ function seccionAcceso(a) {
   const actual = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const nueva = h('input', { type: 'password', autocomplete: 'new-password', minLength: 10 });
   const abierta = h('input', { type: 'checkbox', checked: a.abierta }), puerto = h('input', { type: 'number', min: 1024, max: 65535, value: a.puerto, required: true });
+  if (a.usuarios && a.fija) return [h('h2', {}, 'Acceso a esta web'), h('p', { className: 'meta bajo' }, 'Se entra con usuario y contraseña.'), h('div', { className: 'panel suelto' }, h('a', { className: 'boton', href: '/usuarios' }, icono('usuarios'), 'Administrar usuarios'))];
   return [h('h2', {}, 'Acceso a esta web'),
-    h('p', { className: 'meta bajo' }, a.conClave ? 'Protegida con clave.' : 'Sin clave: solo se abre desde esta PC.'),
+    h('p', { className: 'meta bajo' }, a.usuarios ? 'Se entra con usuario y contraseña.' : a.conClave ? 'Protegida con una clave compartida.' : 'Sin clave: solo se abre desde esta PC.', a.usuarios ? '' : ' ', !a.usuarios && h('a', { href: '/usuarios' }, 'Crear usuarios')),
     a.reiniciar && h('p', { className: 'franja' }, 'Reinicie el servidor para aplicar el cambio de puerto o de acceso desde otras PCs.'),
     h('form', { className: 'panel', onsubmit: intentar(async () => {
       const r = await api('conexiones/acceso', 'PUT', { actual: actual.value, nueva: nueva.value, abierta: abierta.checked, puerto: Number(puerto.value) });
       $('#acceso').replaceChildren(...seccionAcceso(r.acceso)); avisar('Acceso guardado');
     }) },
-      a.conClave && h('label', { className: 'campo' }, h('span', {}, 'Clave actual'), actual),
-      h('label', { className: 'campo' }, h('span', {}, a.conClave ? 'Clave nueva (opcional)' : 'Clave de acceso'), nueva, h('small', {}, 'Mínimo 10 caracteres.')),
+      (a.conClave || a.usuarios) && h('label', { className: 'campo' }, h('span', {}, a.usuarios ? 'Su contraseña' : 'Clave actual'), actual),
+      !a.usuarios && h('label', { className: 'campo' }, h('span', {}, a.conClave ? 'Clave nueva (opcional)' : 'Clave de acceso'), nueva, h('small', {}, 'Mínimo 10 caracteres.')),
       !a.fija && h('label', { className: 'check' }, abierta, 'Permitir el acceso desde otras PCs de la red'),
       !a.fija && h('label', { className: 'campo corto' }, h('span', {}, 'Puerto'), puerto),
       h('div', {}, h('button', { className: 'principal' }, 'Guardar')))].filter(Boolean);
@@ -584,14 +591,6 @@ function seccionReservados(l) {
     }) }, area, h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Guardar'))));
 }
 
-function pantallaEntrar() {
-  const c = h('input', { type: 'password', autocomplete: 'current-password', required: true, id: 'clave' });
-  document.body.classList.add('sin-sesion');
-  vista.replaceChildren(h('form', { className: 'entrar', onsubmit: intentar(async () => { await api('entrar', 'POST', { clave: c.value }); await ir(); }) },
-    h('img', { src: '/logo', alt: 'Grupo Drago', width: 40, height: 40 }), h('h1', {}, 'Ingresar a Marketa'), h('label', { htmlFor: 'clave' }, 'Clave de acceso'), c, h('button', { className: 'principal' }, 'Ingresar')));
-  c.focus();
-}
-
 const cambiar = () => { if (dialogo.open) dialogo.close(); scrollTo(0, 0); conBarra(ir); };
 window.addEventListener('navegar', cambiar);
 window.addEventListener('popstate', () => { ordenar(); cambiar(); });
@@ -607,6 +606,7 @@ function ordenar() {
   if (n in PAGINAS) history.replaceState(null, '', `/${n}${id}`);
   else if (location.pathname === '/') history.replaceState(null, '', '/hoy');
 }
-window.addEventListener('sin-sesion', pantallaEntrar);
+window.addEventListener('sin-sesion', () => { clearTimeout(reloj); pantallaEntrar(ir); });
+window.addEventListener('clave-temporal', () => { clearTimeout(reloj); pantallaTemporal(ir); });
 ordenar();
 ir();

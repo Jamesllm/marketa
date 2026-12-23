@@ -1,4 +1,4 @@
-import { h, dialogo, api, intentar, abrirDialogo, fechaCorta, giro } from './base.js';
+import { h, puede, dialogo, api, intentar, abrirDialogo, fechaCorta, giro } from './base.js';
 import { icono } from './iconos.js';
 
 let sistema = null, nuevas = null, viendo = false;
@@ -50,11 +50,12 @@ export async function abrirVersion() {
   const acciones = h('div', { className: 'acciones' }, boton);
   cuerpo.replaceChildren(...[
     h('p', {}, 'Versión instalada: ', h('strong', {}, sistema.version), hay ? '' : nuevas?.error ? `. ${nuevas.error}` : '. Está al día.'),
-    hay && sistema.boton && h('p', { className: 'nota' }, 'Antes de actualizar se guarda un respaldo. Marketa se reinicia y deja de responder alrededor de un minuto.'),
-    hay && sistema.boton && acciones,
-    hay && !sistema.boton && h('p', { className: 'franja' }, sistema.servidor ? ['Para actualizar con un botón, active la opción en el servidor: ', h('code', {}, 'sudo marketa ui-update enable')] : ['Esta Marketa corre sin Docker. Para actualizarla, detenga el servidor y ejecute ', h('code', {}, 'git pull'), ', ', h('code', {}, 'npm install'), ' y ', h('code', {}, 'npm start'), '.']),
+    hay && !puede('admin') && h('p', { className: 'nota' }, 'Un administrador puede actualizar.'),
+    hay && puede('admin') && sistema.boton && h('p', { className: 'nota' }, 'Antes de actualizar se guarda un respaldo. Marketa se reinicia y deja de responder alrededor de un minuto.'),
+    hay && puede('admin') && sistema.boton && acciones,
+    hay && puede('admin') && !sistema.boton && h('p', { className: 'franja' }, sistema.servidor ? ['Para actualizar con un botón, active la opción en el servidor: ', h('code', {}, 'sudo marketa ui-update enable')] : ['Esta Marketa corre sin Docker. Para actualizarla, detenga el servidor y ejecute ', h('code', {}, 'git pull'), ', ', h('code', {}, 'npm install'), ' y ', h('code', {}, 'npm start'), '.']),
     ...notas(l),
     instaladas.length > 0 && h('details', { open: !hay }, h('summary', {}, 'Novedades de la versión instalada y anteriores'), ...notas(instaladas)),
   ].filter(Boolean));
-  if (sistema.boton && !viendo) { const e = await api('sistema/actualizacion').catch(() => null); if (['pedida', 'en curso'].includes(e?.estado)) { acciones.remove(); seguir(caja); } }
+  if (sistema.boton && puede('admin') && !viendo) { const e = await api('sistema/actualizacion').catch(() => null); if (['pedida', 'en curso'].includes(e?.estado)) { acciones.remove(); seguir(caja); } }
 }

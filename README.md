@@ -109,7 +109,7 @@ La primera vez, revise en GitHub que el paquete `marketa` sea público (**Packag
 | `marketa status` | Estado, dirección y versión |
 | `marketa logs` | Registros en vivo |
 | `marketa start` · `stop` · `restart` | Enciende, apaga o reinicia |
-| `marketa clave` | Crea una clave de acceso nueva, si la olvidó |
+| `marketa clave [usuario]` | Contraseña temporal para quien la olvidó; sin nombre, la del primer administrador. Si aún no hay usuarios, crea una clave de acceso nueva |
 | `marketa backup` | Guarda un respaldo en `/opt/marketa/respaldos` |
 | `marketa restore <archivo>` | Restaura un respaldo; antes guarda lo actual |
 | `marketa upgrade` | Respaldo y versión nueva |
@@ -233,11 +233,26 @@ En **Clientes reservados** escriba los nombres que no deben publicarse: un texto
 
 Las fotos que la IA puede usar están en `marca/fotos.json`, y los diseños, en `plantillas`. La carpeta `marca` se crea la primera vez a partir de `marca-inicial` y no se sube al repositorio.
 
+## Usuarios, roles y auditoría
+
+Al instalar se entra con una clave de acceso compartida. En **Usuarios** cree primero su usuario de administrador: desde ese momento se entra con usuario y contraseña, y la clave compartida deja de servir. A los demás se les entrega una contraseña temporal, que cambian al entrar.
+
+| Rol | Qué puede hacer |
+|---|---|
+| Administrador | Todo, incluidos usuarios, auditoría, conexiones, base de datos y actualización |
+| Editor | Usar la IA, editar, aprobar, publicar y administrar eventos |
+| Redactor | Usar la IA, editar y administrar eventos; no aprueba ni publica |
+| Solo lectura | Ver el contenido |
+
+El rol marca los permisos por defecto y cada casilla se ajusta por persona. Un cambio vale al momento. Los usuarios no se borran: se desactivan, para que la auditoría siga completa.
+
+**Auditoría** registra cada ingreso, intento fallido, publicación y cambio, con usuario, fecha e IP. Lo que Marketa hace sola aparece como «Marketa». Desde la web no se puede borrar.
+
 ## Abrir a otras personas
 
 En **Ajustes > Acceso a esta web** defina una clave, permita el acceso desde otras PCs y reinicie el servidor. Si sale a internet, póngala detrás de HTTPS. Escriba las credenciales desde la PC del servidor: sin HTTPS viajarían sin cifrar.
 
-Si olvida la clave, detenga el servidor, borre las líneas `CLAVE_SAL` y `CLAVE_HASH` de `datos\credenciales.json` y ponga `HOST` en `127.0.0.1`.
+Con usuarios, quien olvidó su contraseña ejecuta `node src/clave.js <usuario>` en esa PC y reinicia el servidor. Sin usuarios, si olvida la clave, detenga el servidor, borre las líneas `CLAVE_SAL` y `CLAVE_HASH` de `datos\credenciales.json` y ponga `HOST` en `127.0.0.1`.
 
 ## Dónde queda todo
 

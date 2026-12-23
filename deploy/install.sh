@@ -405,10 +405,10 @@ restore() {
     rm -rf "${DIR:?}/$d"; mv "$tmp/$d" "$DIR/$d"; chown -R 1000:1000 "$DIR/$d"
   done
   chmod 700 datos; rm -rf "$tmp"
-  # Un respaldo de una PC puede no tener clave de acceso, y sin ella la web no se abre a la red
-  if ! grep -q '"CLAVE_HASH"' datos/credenciales.json 2>/dev/null; then echo 'El respaldo no traía clave de acceso. Se creó una:'; dc run --rm --no-deps -T app node --no-warnings src/clave.js; fi
+  # Un respaldo de una PC puede no tener usuarios ni clave de acceso, y sin ella la web no se abre a la red
+  dc run --rm --no-deps -T app node --no-warnings src/clave.js --si-falta
   dc up -d && wait_healthy
-  echo 'Datos restaurados. Entre con la clave de acceso que tenía ese respaldo.'
+  echo 'Datos restaurados.'
 }
 
 uninstall() {
@@ -467,7 +467,7 @@ case "$cmd" in
   upgrade)  do_upgrade ;;
   ui-update) ui_update "$@" ;;
   self-update) self_update ;;
-  clave)    en_app src/clave.js; dc up -d; dc restart app && wait_healthy; echo 'La clave anterior ya no sirve.' ;;
+  clave)    en_app src/clave.js "$@"; dc up -d; dc restart app && wait_healthy; echo 'La anterior ya no sirve.' ;;
   uninstall) uninstall "$@" ;;
   *)
     cat <<'HELP'
@@ -476,7 +476,7 @@ Marketa · comandos (con sudo)
   marketa start | stop | restart | status
   marketa logs [app|caddy]
   marketa url                                  Dirección pública
-  marketa clave                                Crear una clave de acceso nueva
+  marketa clave [usuario]                      Contraseña temporal para un usuario, o clave de acceso nueva si no hay usuarios
   marketa backup                               Respaldo de todo en respaldos/
   marketa restore <archivo.tar.gz>             Restaurar un respaldo, también uno hecho en su PC
   marketa upgrade                              Respaldo + versión nueva + este comando

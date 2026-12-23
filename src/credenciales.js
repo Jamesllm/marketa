@@ -95,8 +95,8 @@ export const describir = () => Object.fromEntries(Object.entries(GRUPOS).map(([g
 }))]));
 
 // --- Acceso a la web ---
-const derivar = (clave, sal) => crypto.scryptSync(clave, sal, 32).toString('hex');
-const iguales = (a, b) => { const h = (x) => crypto.createHash('sha256').update(x).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
+export const derivar = (clave, sal) => crypto.scryptSync(clave, sal, 32).toString('hex');
+export const iguales = (a, b) => { const h = (x) => crypto.createHash('sha256').update(x).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
 
 /** Desde la web la clave se guarda derivada, no en texto. La de .env sigue valiendo si no hay otra. */
 export const acceso = {

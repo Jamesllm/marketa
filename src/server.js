@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import { renderizar as renderizarReal } from './imagen.js';
 import { MEDIDAS, carpetaDeRed, formatosDe, medidaDe, visualDe } from './medio.js';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
 import { z } from 'zod';
@@ -23,21 +22,28 @@ import { carpetaTemporal, colocar, prepararArchivo, puntoPropio, rehacer, PUNTOS
 import { costoPublicacion, verConsumo } from './consumo.js';
 import { enTrabajo, cancelar, avance, hayTrabajos, Cancelado } from './trabajos.js';
 import { VERSION, cambiosLocales, conBoton, estadoActualizacion, pedirActualizacion, versionesNuevas } from './sistema.js';
+import { INVITADOS, PERMISOS, ROLES, cambiarClave, crearSesiones, crearUsuario, entrar, guardarUsuario, hayUsuarios, leerUsuario, listarUsuarios, restablecer, suClave } from './usuarios.js';
+import { SOLA, TIPOS, anotar, reglaDe, registroDe, verAuditoria } from './auditoria.js';
 import { iniciarProgramador, proxima } from './programador.js';
 
 const fallo = (status, m) => Object.assign(new Error(m), { status });
 
 export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red(), probar = probarRed, medir = refrescar, publicar = publicarEnRed, comprobar = comprobarEnvio, estaConectada = (r) => !!viaDe(r), opcionesGenerar = {} }) {
   const app = express();
-  let secreto = crypto.randomBytes(32);
-  const firma = (v) => crypto.createHmac('sha256', secreto).update(String(v)).digest('hex');
-  const igual = (a, b) => crypto.timingSafeEqual(Buffer.from(firma(a)), Buffer.from(firma(b)));
-  const vence = 12 * 36e5;
-  const conSesion = (req) => {
-    if (!acceso.activa()) return true;
-    const [t, f] = (/(?:^|; )sesion=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '').split('.');
-    return !!f && igual(f, firma(t)) && Date.now() < Number(t);
+  const vence = 12 * 36e5, sesiones = crearSesiones(vence);
+  /** Hay que identificarse: con usuario y contraseña o, mientras no haya usuarios, con la clave de acceso. */
+  const protegida = () => hayUsuarios() || acceso.activa();
+  const numeroDe = (req) => /(?:^|; )sesion=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+  const quienEs = (req) => {
+    const con = hayUsuarios();
+    if (!con && !acceso.activa()) return INVITADOS.local;
+    const s = sesiones.leer(numeroDe(req));
+    if (!s) return null;
+    if (!con) return s.usuario === null ? INVITADOS.clave : null;
+    const u = s.usuario === null ? null : leerUsuario(s.usuario); // se lee cada vez: un cambio de permisos vale al momento
+    return u?.activo ? u : null;
   };
+  const ipDe = (req) => (req.ip ?? '').replace(/^::ffff:/, '');
 
   app.disable('x-powered-by');
   if (process.env.DETRAS_DE_PROXY === '1') app.set('trust proxy', 1); // con dominio, el HTTPS lo pone Caddy
@@ -45,7 +51,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
     // Sin clave solo se atiende a esta PC, incluso si otra web apunta su dominio a 127.0.0.1.
-    if (!acceso.activa() && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return next(fallo(403, 'Acceso solo desde esta PC.'));
+    if (!protegida() && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return next(fallo(403, 'Acceso solo desde esta PC.'));
     // Exigir JSON impide que un formulario de otra web dispare acciones.
     if (req.path.startsWith('/api/') && req.method !== 'GET' && !req.is('application/json')) return next(fallo(415, 'Se esperaba JSON.'));
     next();
@@ -57,28 +63,92 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.use(express.static(path.join(RAIZ, 'public')));
   // Cada página tiene su dirección; todas abren la misma aplicación, que muestra la que toca o pide la clave.
   const pagina = (req, res) => res.sendFile(path.join(RAIZ, 'public/index.html'));
-  app.get(/^\/(hoy|plan|consultas|eventos|resultados|historial|marca|ajustes|publicaciones)(\/\d+)?\/?$/, pagina);
+  app.get(/^\/(hoy|plan|consultas|eventos|resultados|historial|marca|ajustes|usuarios|auditoria|publicaciones)(\/\d+)?\/?$/, pagina);
   app.get('/logo', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(rutaLogo() ?? path.join(RAIZ, 'public/icono.svg')); });
 
-  let fallidos = 0, bloqueoHasta = 0;
-  const exigirClave = (clave, status) => {
-    if (Date.now() < bloqueoHasta) throw fallo(429, 'Demasiados intentos. Espere un minuto.');
-    if (!acceso.comprobar(String(clave ?? '').slice(0, 200))) {
-      if (++fallidos >= 5) { fallidos = 0; bloqueoHasta = Date.now() + 6e4; }
-      throw fallo(status, 'La clave no es correcta.');
-    }
-    fallidos = 0;
+  // Los intentos se cuentan por dirección, para que alguien de fuera no deje sin entrar al equipo.
+  const intentos = new Map();
+  const exigirClave = (req, comprobar, status, mensaje = 'La clave no es correcta.') => {
+    const ip = ipDe(req), t = intentos.get(ip) ?? { n: 0, hasta: 0 };
+    if (Date.now() < t.hasta) throw fallo(429, 'Demasiados intentos. Espere un minuto.');
+    const r = comprobar();
+    if (r) { intentos.delete(ip); return r; }
+    if (intentos.size > 5000) intentos.clear();
+    intentos.set(ip, t.n + 1 >= 5 ? { n: 0, hasta: Date.now() + 6e4 } : { n: t.n + 1, hasta: 0 });
+    throw fallo(status, mensaje);
   };
-  const abrirSesion = (req, res) => {
-    const t = Date.now() + vence;
-    res.cookie('sesion', `${t}.${firma(t)}`, { httpOnly: true, sameSite: 'strict', maxAge: vence, secure: req.secure });
-  };
+  const corta = (v) => String(v ?? '').slice(0, 200);
+  const abrirSesion = (req, res, usuario) => res.cookie('sesion', sesiones.abrir(usuario), { httpOnly: true, sameSite: 'strict', maxAge: vence, secure: req.secure });
+  app.get('/api/entrada', (req, res) => res.json({ usuarios: hayUsuarios() }));
   app.post('/api/entrar', (req, res) => {
-    exigirClave(req.body?.clave, 401);
-    abrirSesion(req, res);
+    const con = hayUsuarios(), usuario = corta(req.body?.usuario).slice(0, 60), clave = corta(req.body?.clave);
+    let yo = INVITADOS.clave;
+    try {
+      const r = exigirClave(req, () => (con ? entrar(usuario, clave) : acceso.comprobar(clave)), 401, con ? 'El usuario o la contraseña no son correctos.' : undefined);
+      if (con) yo = r;
+    } catch (e) {
+      if (e.status === 401) anotar({ usuario: con ? usuario || '(vacío)' : INVITADOS.clave.usuario }, { tipo: 'sesion', accion: 'Intento de ingreso fallido' }, ipDe(req));
+      throw e;
+    }
+    abrirSesion(req, res, yo.id);
+    anotar(yo, { tipo: 'sesion', accion: 'Ingresó' }, ipDe(req));
     res.json({ ok: true });
   });
-  app.use((req, res, next) => (conSesion(req) ? next() : next(fallo(401, 'Inicie sesión.'))));
+  // Desde aquí hace falta una sesión. Lo que cambia algo exige además su permiso y queda en la auditoría.
+  app.use((req, res, next) => {
+    const yo = req.yo = quienEs(req);
+    if (!yo) return next(fallo(401, 'Inicie sesión.'));
+    if (yo.temporal && !/^\/api\/(mi\/clave|salir)\/?$/i.test(req.path)) return next(Object.assign(fallo(403, 'Cambie su contraseña temporal para continuar.'), { cambiar: true }));
+    if (['GET', 'HEAD'].includes(req.method)) return next();
+    const regla = reglaDe(req);
+    if (regla.permiso && !yo.permisos.includes(regla.permiso)) return next(fallo(403, regla.permiso === 'admin' ? 'Solo un administrador puede hacer esto.' : `No tiene permiso para esto: ${PERMISOS[regla.permiso][0].toLowerCase()}. Pídalo a un administrador.`));
+    const enviar = res.json.bind(res);
+    res.json = (r) => {
+      if (res.statusCode < 400) { const x = registroDe(regla, req.body, r); if (x) anotar(req.yo, x, ipDe(req)); }
+      return enviar(r);
+    };
+    next();
+  });
+  const soloAdmin = (req, res, next) => next(req.yo.permisos.includes('admin') ? undefined : fallo(403, 'Solo un administrador puede ver esto.'));
+
+  // --- Usuarios y auditoría ---
+  const Clave = z.string().min(10, 'La contraseña necesita 10 caracteres o más.').max(200);
+  const conRol = (u) => ({ ...u, rolNombre: ROLES[u.rol].nombre });
+  const DatosUsuario = z.object({ nombre: z.string().trim().max(120).default(''), rol: z.enum(Object.keys(ROLES)), permisos: z.array(z.enum(Object.keys(PERMISOS))).default([]) });
+  app.get('/api/usuarios', soloAdmin, (req, res) => res.json({ usuarios: listarUsuarios().map(conRol), roles: ROLES, permisos: PERMISOS }));
+  app.post('/api/usuarios', (req, res) => {
+    const primero = !hayUsuarios();
+    const d = DatosUsuario.extend({ usuario: z.string().trim().min(3, 'El usuario necesita 3 caracteres o más.').max(60).regex(/^[a-zA-Z0-9._@-]+$/, 'El usuario lleva solo letras sin tilde, números y . _ @ -'), clave: Clave.optional() }).parse(req.body);
+    if (primero && !d.clave) throw fallo(400, 'Escriba la contraseña de este primer usuario.');
+    // El primero es siempre administrador. Desde ese momento la clave de acceso ya no abre la web.
+    const r = crearUsuario({ ...d, ...(primero ? { rol: 'admin' } : { clave: undefined }) });
+    if (primero) { entrar(r.usuario.usuario, d.clave); sesiones.vaciar(); abrirSesion(req, res, r.usuario.id); }
+    res.status(201).json({ usuario: conRol(r.usuario), temporal: r.temporal });
+  });
+  app.put('/api/usuarios/:id', (req, res) => {
+    const d = DatosUsuario.extend({ activo: z.boolean(), restablecer: z.boolean().default(false) }).parse(req.body), u = leerUsuario(Number(req.params.id));
+    if (!u) throw fallo(404, 'No existe ese usuario.');
+    // Nadie se quita a sí mismo el acceso: así siempre queda un administrador.
+    if (u.id === req.yo.id && (d.rol !== u.rol || !d.activo || d.restablecer)) throw fallo(409, 'No puede cambiar su propio rol ni desactivarse. Pídalo a otro administrador.');
+    guardarUsuario(u.id, d);
+    const temporal = d.restablecer ? restablecer(u.id) : null;
+    if (!d.activo || temporal) sesiones.cerrarDe(u.id);
+    res.json({ usuario: conRol(leerUsuario(u.id)), temporal });
+  });
+  app.post('/api/mi/clave', (req, res) => {
+    const d = z.object({ actual: z.string().max(200), nueva: Clave }).parse(req.body), { id } = req.yo;
+    if (!id) throw fallo(409, 'Todavía no hay usuarios. La clave de acceso se cambia en Ajustes.');
+    exigirClave(req, () => suClave(id, d.actual), 400, 'La contraseña actual no es correcta.');
+    if (d.nueva === d.actual) throw fallo(400, 'La contraseña nueva debe ser distinta.');
+    cambiarClave(id, d.nueva);
+    sesiones.cerrarDe(id, numeroDe(req));
+    res.json({ ok: true });
+  });
+  app.post('/api/salir', (req, res) => { const n = numeroDe(req); if (n) sesiones.cerrar(n); res.clearCookie('sesion'); res.json({ ok: true }); });
+  app.get('/api/auditoria', soloAdmin, (req, res) => {
+    const d = z.object({ antes: z.coerce.number().int().positive().optional(), texto: z.string().trim().max(100).default(''), tipo: z.enum(['', ...Object.keys(TIPOS)]).default('') }).parse(req.query);
+    res.json({ ...verAuditoria(d), tipos: TIPOS });
+  });
 
   const copias = (p) => repetidos(Object.fromEntries(p.piezas.map((x) => [x.red, x.texto])));
   // Cambia con el archivo, para que el navegador no muestre la imagen o el video anterior.
@@ -130,7 +200,9 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     return id;
   };
   const lanzarEventos = async () => { await exigirIA(); reservarBusqueda(); enTrabajo('eventos', () => buscarEventos({ motor })); };
-  app.locals.tareas = { publicacion: (p) => lanzar('programada', { propuesta: p }), plan: () => lanzarPlan('programada'), eventos: lanzarEventos, metricas: () => medir(6) };
+  const sola = (tipo, accion, f) => async (...a) => { const r = await f(...a); anotar(SOLA, { tipo, accion, detalle: a[0]?.tema }); return r; };
+  app.locals.tareas = { publicacion: sola('contenido', 'Empezó a preparar la publicación del día', (p) => lanzar('programada', { propuesta: p })), plan: sola('plan', 'Empezó a preparar el plan de la semana', () => lanzarPlan('programada')),
+    eventos: sola('eventos', 'Empezó a buscar eventos', lanzarEventos), metricas: () => medir(6) };
 
   /** Lo que espera a una persona en cada página. */
   const pendientes = () => {
@@ -146,7 +218,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.get('/api/pendientes', (req, res) => res.json(pendientes()));
   app.get('/api/estado', async (req, res) => {
     const hoy = deHoy(), pedida = hoy.find((x) => x.id === Number(req.query.p)) ?? hoy[0];
-    res.json({ fecha: ahoraLima().fecha, conClave: acceso.activa(), motor: { nombre: motor.nombre, ...(await estadoMotor()) }, ajustes: leerAjustes(), proxima: proxima(), pendientes: pendientes(),
+    res.json({ fecha: ahoraLima().fecha, yo: { ...req.yo, rolNombre: ROLES[req.yo.rol].nombre }, motor: { nombre: motor.nombre, ...(await estadoMotor()) }, ajustes: leerAjustes(), proxima: proxima(), pendientes: pendientes(),
       servicios: SERVICIOS, redes: Object.entries(REDES).map(([k, v]) => ({ id: k, nombre: v.nombre, conectada: estaConectada(k) })),
       hoy: pedida ? presentar(leerPublicacion(pedida.id)) : null, deHoy: hoy.map(({ id, estado, tema, propuesta_id }) => ({ id, estado, tema: tema ?? (propuesta_id ? leerPropuesta(propuesta_id).tema : null) })) });
   });
@@ -478,7 +550,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   // --- Conexiones. Las respuestas nunca incluyen los secretos ---
   const verConexiones = () => {
     const red = acceso.red();
-    return { grupos: describir(), buffer: verBuffer(), directus: verDirectus(), pruebas: interno.leer('PRUEBAS') ?? {}, consumo: verConsumo(), acceso: { conClave: acceso.activa(), abierta: !esLocal(red.host), puerto: red.puerto, fija: EN_SERVIDOR,
+    return { grupos: describir(), buffer: verBuffer(), directus: verDirectus(), pruebas: interno.leer('PRUEBAS') ?? {}, consumo: verConsumo(), acceso: { conClave: acceso.activa(), usuarios: hayUsuarios(), abierta: !esLocal(red.host), puerto: red.puerto, fija: EN_SERVIDOR,
       reiniciar: red.host !== enMarcha.host || red.puerto !== enMarcha.puerto } };
   };
   const grupoDe = (req) => { if (!Object.hasOwn(GRUPOS, req.params.grupo)) throw fallo(404, 'No existe esa conexión.'); return req.params.grupo; };
@@ -492,14 +564,17 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     const m = await estadoMotor();
     return { ok: m.listo, detalle: m.listo ? `La IA responde con el modelo ${motor.nombre}.` : m.detalle };
   };
-  app.get('/api/conexiones', (req, res) => res.json(verConexiones()));
+  app.get('/api/conexiones', soloAdmin, (req, res) => res.json(verConexiones()));
   app.put('/api/conexiones/acceso', (req, res) => {
     const d = z.object({ actual: z.string().max(200).default(''), nueva: z.string().max(200).default(''), abierta: z.boolean(),
       puerto: z.number().int().min(1024, 'El puerto va de 1024 a 65535.').max(65535, 'El puerto va de 1024 a 65535.') }).parse(req.body);
-    if (acceso.activa()) exigirClave(d.actual, 403);
+    const con = hayUsuarios();
+    if (con) exigirClave(req, () => suClave(req.yo.id, d.actual), 403, 'Su contraseña no es correcta.');
+    else if (acceso.activa()) exigirClave(req, () => acceso.comprobar(d.actual), 403);
+    if (con && d.nueva) throw fallo(409, 'Ahora se entra con usuario y contraseña. Cambie la suya en Mi cuenta.');
     if (d.nueva && d.nueva.length < 10) throw fallo(400, 'La clave nueva necesita 10 caracteres o más.');
-    if (d.abierta && !d.nueva && !acceso.segura()) throw fallo(400, 'Para abrir la web a otras PCs defina una clave de 10 caracteres o más.');
-    if (d.nueva) { acceso.guardar(d.nueva); secreto = crypto.randomBytes(32); abrirSesion(req, res); } // cierra las demás sesiones
+    if (d.abierta && !con && !d.nueva && !acceso.segura()) throw fallo(400, 'Para abrir la web a otras PCs defina una clave de 10 caracteres o más.');
+    if (d.nueva) { acceso.guardar(d.nueva); sesiones.vaciar(); abrirSesion(req, res, null); } // cierra las demás sesiones
     acceso.guardarRed({ host: d.abierta ? '0.0.0.0' : '127.0.0.1', puerto: d.puerto });
     res.json(verConexiones());
   });
@@ -523,20 +598,24 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
 
   // --- Guía de marca e historial del agente anterior ---
   // --- Versión y actualización ---
-  app.get('/api/base', (req, res) => res.json({ ...verBase(), servidor: EN_SERVIDOR }));
+  app.get('/api/base', soloAdmin, (req, res) => res.json({ ...verBase(), servidor: EN_SERVIDOR }));
   const Base = z.object({ host: z.string().trim().regex(/^[A-Za-z0-9_.:-]{1,253}$/, 'El servidor no es válido. Escriba solo el nombre o la IP.'), puerto: z.number().int().min(1).max(65535),
     base: z.string().trim().min(1, 'Escriba el nombre de la base.').max(63), usuario: z.string().trim().min(1, 'Escriba el usuario.').max(63), clave: z.string().max(500), ssl: z.enum(['no', 'cifrada', 'comprobada']) });
   app.put('/api/base', (req, res) => {
     if (hayTrabajos() || db.prepare("SELECT 1 FROM piezas WHERE estado = 'publicando'").get()) throw fallo(409, 'Hay un trabajo en marcha. Espere a que termine o cancélelo antes de cambiar de base.');
     const existentes = z.enum(['usar', 'reemplazar']).optional().parse(req.body.existentes);
-    try { res.json({ ...cambiarBase(req.body.tipo === 'incluida' ? null : Base.parse(req.body), existentes), servidor: EN_SERVIDOR }); } catch (e) {
+    try {
+      const r = cambiarBase(req.body.tipo === 'incluida' ? null : Base.parse(req.body), existentes);
+      if (existentes === 'usar') sesiones.vaciar(); // esa base trae sus propios usuarios
+      res.json({ ...r, servidor: EN_SERVIDOR });
+    } catch (e) {
       if (e.ocupada) return res.json({ ocupada: e.ocupada });
       throw e instanceof z.ZodError || e.status === 409 ? e : fallo(400, e.message);
     }
   });
   app.get('/api/sistema', (req, res) => res.json({ version: VERSION, boton: conBoton(), servidor: EN_SERVIDOR, cambios: cambiosLocales }));
   app.get('/api/sistema/nuevas', async (req, res) => res.json(await versionesNuevas()));
-  app.get('/api/sistema/actualizacion', (req, res) => res.json({ ...estadoActualizacion(), version: VERSION }));
+  app.get('/api/sistema/actualizacion', soloAdmin, (req, res) => res.json({ ...estadoActualizacion(), version: VERSION }));
   app.post('/api/sistema/actualizar', (req, res) => {
     if (!conBoton()) throw fallo(409, 'El botón de actualizar no está activado. En el servidor ejecute: sudo marketa ui-update enable');
     if (['pedida', 'en curso'].includes(estadoActualizacion().estado)) throw fallo(409, 'Ya hay una actualización en curso.');
@@ -573,15 +652,15 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.use((e, req, res, next) => {
     const status = e instanceof z.ZodError ? 400 : e.status ?? 500;
     if (status === 500) console.error(e);
-    res.status(status).json({ error: e instanceof z.ZodError ? e.issues[0].message : status === 500 ? 'Error interno. Revise la consola del servidor.' : e.message });
+    res.status(status).json({ ...(e.cambiar && { cambiar: true }), error: e instanceof z.ZodError ? e.issues[0].message : status === 500 ? 'Error interno. Revise la consola del servidor.' : e.message });
   });
   return app;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { host, puerto } = accesoGuardado.red();
-  if (!esLocal(host) && !accesoGuardado.segura()) {
-    console.error('Para abrir la web fuera de esta PC defina una clave de acceso de 10 caracteres o más.');
+  if (!esLocal(host) && !accesoGuardado.segura() && !hayUsuarios()) {
+    console.error('Para abrir la web fuera de esta PC cree un usuario o defina una clave de acceso de 10 caracteres o más.');
     process.exit(1);
   }
   recuperarTrasReinicio();

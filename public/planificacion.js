@@ -1,4 +1,4 @@
-import { $, h, vista, dialogo, avisar, api, intentar, fechaCorta, enlace, momento, hojaDia, led, FORMATO, abrirDialogo, cancelar, giro, alTerminar, lleva, botonCancelar, textoAvance, enBase64, navegar, PAGINAS } from './base.js';
+import { $, h, puede, vista, dialogo, avisar, api, intentar, fechaCorta, enlace, momento, hojaDia, led, FORMATO, abrirDialogo, cancelar, giro, alTerminar, lleva, botonCancelar, textoAvance, enBase64, navegar, PAGINAS } from './base.js';
 import { dialogoPropio } from './contenido.js';
 import { icono } from './iconos.js';
 
@@ -26,9 +26,9 @@ function propuesta(p, { estado, alCambiar, tarjeta }) {
       evidencias(p.evidencias)),
       h('div', { className: 'acciones' },
         viva ? h('a', { className: 'boton', href: `/publicaciones/${p.publicacion.id}` }, p.publicacion.estado === 'lista' ? 'Revisar publicación' : 'Ver avance')
-          : p.estado === 'propuesta' && h('button', { disabled: !estado.motor.listo, onclick: intentar(async () => { const { id } = await api(`propuestas/${p.id}/generar`, 'POST'); navegar(`/publicaciones/${id}`); avisar('Empezó la preparación de la publicación.'); }) }, 'Preparar ahora'),
-        !viva && p.estado === 'propuesta' && h('button', { onclick: () => dialogoPropio(estado, p) }, 'Usar mi contenido'),
-        !viva && (p.estado === 'propuesta' ? h('button', { className: 'sutil', onclick: () => rechazar(p, alCambiar) }, 'Rechazar')
+          : p.estado === 'propuesta' && puede('ia') && h('button', { disabled: !estado.motor.listo, onclick: intentar(async () => { const { id } = await api(`propuestas/${p.id}/generar`, 'POST'); navegar(`/publicaciones/${id}`); avisar('Empezó la preparación de la publicación.'); }) }, 'Preparar ahora'),
+        !viva && p.estado === 'propuesta' && puede('editar') && h('button', { onclick: () => dialogoPropio(estado, p) }, 'Usar mi contenido'),
+        !viva && puede('aprobar') && (p.estado === 'propuesta' ? h('button', { className: 'sutil', onclick: () => rechazar(p, alCambiar) }, 'Rechazar')
           : h('button', { onclick: intentar(async () => { await api(`propuestas/${p.id}/estado`, 'POST', { estado: 'propuesta' }); await alCambiar(); avisar('Propuesta recuperada'); }) }, 'Recuperar'))));
 }
 function rechazar(p, alCambiar) {
@@ -37,7 +37,7 @@ function rechazar(p, alCambiar) {
     h('p', {}, p.tema), h('label', { className: 'campo' }, h('span', {}, 'Motivo (opcional)'), motivo), h('p', { className: 'nota' }, 'La IA lo tendrá en cuenta en los siguientes planes.'),
     h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Rechazar'), cancelar())));
 }
-const sinIA = (estado) => !estado.motor.listo && h('div', { className: 'franja' }, h('p', {}, h('strong', {}, 'La IA no está conectada. '), estado.motor.detalle, ' ', h('a', { href: '/ajustes' }, 'Conectarla en Ajustes')));
+const sinIA = (estado) => !estado.motor.listo && h('div', { className: 'franja' }, h('p', {}, h('strong', {}, 'La IA no está conectada. '), estado.motor.detalle, ' ', puede('admin') ? h('a', { href: '/ajustes' }, 'Conectarla en Ajustes') : 'Un administrador puede conectarla.'));
 
 // --- Plan semanal ---
 let vistaPlan = { modo: localStorage.getItem('plan-vista') === 'calendario' ? 'calendario' : 'tarjetas' };
@@ -73,7 +73,7 @@ export async function verPlan({ estado, volver }, elegido = 0) {
     h('label', { className: 'campo' }, h('span', {}, 'Indicación (opcional)'), indicacion), h('label', { className: 'check' }, siguiente, 'Planificar la semana siguiente'),
     h('p', { className: 'nota' }, 'Toma varios minutos. Si ya hay un plan de esa semana, el nuevo lo reemplaza; lo que ya se preparó se conserva.'),
     h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Preparar plan'), cancelar())));
-  const boton = h('button', { className: p ? '' : 'principal', disabled: !estado.motor.listo || !!d.enCurso, onclick: pedir }, p ? 'Preparar otro plan' : 'Preparar plan');
+  const boton = puede('ia') && h('button', { className: p ? '' : 'principal', disabled: !estado.motor.listo || !!d.enCurso, onclick: pedir }, p ? 'Preparar otro plan' : 'Preparar plan');
   if (d.enCurso) volver(5000);
   alTerminar('plan', !!d.enCurso, () => avisar(d.error ? `El plan falló. ${d.error}` : 'El plan está listo.', !!d.error));
   const avisos = [sinIA(estado), d.enCurso && h('p', { className: 'franja curso', role: 'status' }, giro(), h('span', {}, `Preparando el plan de la semana del ${fechaCorta(d.enCurso.semana)}. ${d.enCurso.paso ?? ''}. ${lleva(d.enCurso.creada)}${textoAvance(d.enCurso.avance)}`), botonCancelar('plan', recargar)), d.cancelado && h('p', { className: 'franja' }, `Último plan: ${d.cancelado[0].toLowerCase()}${d.cancelado.slice(1)} No se vuelve a intentar solo.`), d.error && h('p', { className: 'franja mal' }, `El último plan falló. ${d.error}`)].filter(Boolean);
@@ -104,12 +104,12 @@ export async function verConsultas({ estado, volver, id }) {
   const enviar = async (texto) => { const r = await api('consultas', 'POST', { texto, ...(id && { conversacion: id }) }); borrador = ''; if (r.conversacion === id) await verConsultas({ estado, volver, id }); else navegar(`/consultas/${r.conversacion}`); };
   if (pensando) volver(3000);
   vista.replaceChildren(h('div', { className: `consulta${id ? ' abierta' : ''}${previas.length ? ' con-previas' : ''}` }, h('div', {}, sinIA(estado) || '',
-    h('div', { className: 'encabezado' }, h('div', {}, h('h1', {}, PAGINAS.consultas), !id && h('p', { className: 'motivo' }, 'Pregunte al agente. Responde con los resultados de sus canales, el calendario de eventos e investigación web.')), id && h('a', { className: 'boton', href: '/consultas' }, icono('agregar'), 'Nueva consulta')),
+    h('div', { className: 'encabezado' }, h('div', {}, h('h1', {}, PAGINAS.consultas), !id && h('p', { className: 'motivo' }, !puede('ia') ? 'Aquí se ven las consultas del equipo al agente. Su usuario puede leerlas.' : 'Pregunte al agente. Responde con los resultados de sus canales, el calendario de eventos e investigación web.')), id && puede('ia') && h('a', { className: 'boton', href: '/consultas' }, icono('agregar'), 'Nueva consulta')),
     l.length ? h('div', { className: 'mensajes' }, l.map((m) => (m.rol === 'equipo' ? h('div', { className: 'mensaje equipo' }, m.texto)
       : h('div', { className: 'mensaje ia' }, m.estado === 'pensando' ? h('p', { className: 'meta en-curso', role: 'status' }, giro(), h('span', {}, `Investigando. Puede tardar un par de minutos.${textoAvance(m.avance)}`), botonCancelar(`c${id}`, () => verConsultas({ estado, volver, id }))) : m.estado === 'error' ? h('p', { className: 'franja mal' }, m.texto)
         : [h('div', { className: 'texto' }, m.texto), m.evidencias.length > 0 && evidencias(m.evidencias), m.propuestas.length > 0 && h('div', { className: 'panel' }, m.propuestas.map((p) => propuesta(p, { estado, alCambiar: () => verConsultas({ estado, volver, id }) })))]))))
-      : h('div', { className: 'sugerencias' }, EJEMPLOS.map((t) => h('button', { type: 'button', disabled: !estado.motor.listo, onclick: intentar(() => enviar(t)) }, t))),
-    h('form', { className: 'panel redactar', onsubmit: intentar(() => enviar(area.value)) }, area, h('div', {}, h('button', { className: 'principal', disabled: !estado.motor.listo || pensando }, icono('enviar'), 'Consultar')))),
+      : puede('ia') && h('div', { className: 'sugerencias' }, EJEMPLOS.map((t) => h('button', { type: 'button', disabled: !estado.motor.listo, onclick: intentar(() => enviar(t)) }, t))),
+    puede('ia') && h('form', { className: 'panel redactar', onsubmit: intentar(() => enviar(area.value)) }, area, h('div', {}, h('button', { className: 'principal', disabled: !estado.motor.listo || pensando }, icono('enviar'), 'Consultar')))),
     previas.length > 0 && h('aside', { className: 'previas' }, h('h2', {}, 'Consultas anteriores'), h('ul', { className: 'panel' }, previas.map((c) => h('li', {}, h('a', { href: `/consultas/${c.id}`, 'aria-current': String(c.id) === String(id) ? 'page' : null }, c.texto, h('span', { className: 'nota' }, momento(c.creada)))))))));
   if (enfocado) { area.focus(); area.setSelectionRange(area.value.length, area.value.length); }
 }
@@ -129,7 +129,7 @@ export async function verEventos({ estado, volver }, datos) {
   const ficha = (e, editar = () => formulario(e, ver)) => h('article', { className: `evento panel ${e.fin < hoy ? 'pasado' : ''}` }, hojaDia(e.inicio),
     h('div', {}, h('h3', {}, esWeb(e.enlace) ? enlace(e.nombre, e.enlace) : e.nombre), h('p', { className: 'nota' }, [e.fin !== e.inicio ? `Del ${dias(e)} ${e.fin.slice(0, 4)}` : fechaCorta(e.inicio), e.lugar, e.tematica].filter(Boolean).join(' · ')), h('div', { className: 'pildoras' }, h('span', { className: 'pildora' }, led(LUZ[e.estado] ?? 'pend'), mayus(e.estado)), h('span', { className: 'pildora' }, ORIGEN[e.origen])),
       e.aviso && h('p', { className: 'aviso' }, e.aviso), e.participacion && h('p', {}, h('strong', {}, `${PARTICIPAR[e.participacion]}. `), e.motivo), e.contenido && h('p', {}, h('strong', {}, 'Contenido: '), e.contenido), e.notas && h('p', {}, h('strong', {}, 'Notas: '), e.notas)),
-    h('button', { className: 'icono', title: 'Editar', onclick: editar, 'aria-label': `Editar ${e.nombre}` }, icono('editar')));
+    puede('eventos') && h('button', { className: 'icono', title: 'Editar', onclick: editar, 'aria-label': `Editar ${e.nombre}` }, icono('editar')));
   const abrir = (e) => abrirDialogo('Evento', ficha(e, () => { dialogo.close(); formulario(e, ver); }), h('div', { className: 'acciones' }, cerrarDialogo()));
   const pintar = () => {
     const t = filtro.texto.toLowerCase(), l = eventos.filter((e) => !t || `${e.nombre} ${e.lugar} ${e.tematica}`.toLowerCase().includes(t)), calendario = filtro.vista === 'calendario';
@@ -145,7 +145,7 @@ export async function verEventos({ estado, volver }, datos) {
     buscando ? h('p', { className: 'franja curso', role: 'status' }, giro(), h('span', {}, `Buscando eventos en internet. ${lleva(tarea.inicio)}${textoAvance(tarea.avance)} Se detiene sola si pasa de 8 minutos.`), botonCancelar('eventos', async () => ver(await api('eventos'))))
       : fallo ? h('p', { className: 'franja mal', role: 'status' }, h('strong', {}, 'La última búsqueda falló. '), tarea.detalle) : '',
     h('div', { className: 'encabezado' }, h('div', {}, h('h1', {}, PAGINAS.eventos), tarea?.fin && !buscando && !fallo && h('p', { className: 'nota' }, `Última búsqueda, ${momento(tarea.fin)}: ${tarea.detalle[0].toLowerCase()}${tarea.detalle.slice(1)}`)),
-      h('div', { className: 'acciones' }, h('button', { disabled: !estado.motor.listo || buscando, onclick: intentar(async () => { await ver(await api('eventos/buscar', 'POST')); avisar('Empezó la búsqueda de eventos.'); }) }, buscando ? giro() : icono('internet'), buscando ? 'Buscando…' : 'Buscar en internet'), h('button', { onclick: () => archivo.click() }, icono('subir'), 'Cargar Excel o CSV'), archivo, h('button', { className: 'principal', onclick: () => formulario(null, ver) }, icono('agregar'), 'Registrar evento'))),
+      h('div', { className: 'acciones' }, puede('ia') && h('button', { disabled: !estado.motor.listo || buscando, onclick: intentar(async () => { await ver(await api('eventos/buscar', 'POST')); avisar('Empezó la búsqueda de eventos.'); }) }, buscando ? giro() : icono('internet'), buscando ? 'Buscando…' : 'Buscar en internet'), puede('eventos') && h('button', { onclick: () => archivo.click() }, icono('subir'), 'Cargar Excel o CSV'), archivo, puede('eventos') && h('button', { className: 'principal', onclick: () => formulario(null, ver) }, icono('agregar'), 'Registrar evento'))),
     h('div', { className: 'filtros' }, h('label', { className: 'buscador' }, icono('buscar'), h('input', { type: 'search', value: filtro.texto, placeholder: 'Filtrar por nombre, ciudad o tema', 'aria-label': 'Filtrar eventos', oninput: (ev) => { filtro.texto = ev.target.value; pintar(); } })),
       casilla, modos), lista);
   pintar();
@@ -217,7 +217,7 @@ export async function verResultados(_, l) {
   l ??= await api('analitica');
   const alguna = l.some((m) => m.activa), vacia = (m) => !m.datos && !m.error && !m.avisos.length;
   vista.replaceChildren(h('div', { className: 'encabezado' }, h('div', {}, h('h1', {}, PAGINAS.resultados), h('p', { className: 'motivo' }, 'Lo que la IA usa para recomendar. Se lee cada 6 horas mientras el servidor está encendido.')),
-    h('button', { disabled: !alguna, onclick: intentar(async () => { await verResultados(_, await api('analitica/actualizar', 'POST')); avisar('Lectura terminada'); }) }, icono('actualizar'), 'Actualizar ahora')),
+    puede('editar') && h('button', { disabled: !alguna, onclick: intentar(async () => { await verResultados(_, await api('analitica/actualizar', 'POST')); avisar('Lectura terminada'); }) }, icono('actualizar'), 'Actualizar ahora')),
     ...[l.filter((m) => !vacia(m)), l.filter(vacia)].filter((g) => g.length).map((g) => h('div', { className: `fuentes-datos${vacia(g[0]) ? ' vacias' : ''}` }, g.map((m) => h('section', { className: 'panel fuente' }, h('header', {}, h('h2', {}, led(m.error ? 'mal' : m.datos ? 'ok' : m.activa ? 'pend' : ''), m.nombre), h('span', {}, m.datos ? `${fechaCorta(m.desde)} a ${fechaCorta(m.hasta)} · Leído el ${momento(m.tomada_en)}` : m.activa ? 'Sin lectura todavía' : h('a', { href: '/ajustes' }, 'Conectar en Ajustes'))),
       m.error && h('p', { className: 'mal' }, `La última lectura falló: ${m.error}`), m.avisos.map((a) => h('p', { className: 'nota' }, `No se pudo leer una parte. ${a}`)), m.datos && (VISTAS[m.id] ?? vistaRed)(m.datos))))));
 }
