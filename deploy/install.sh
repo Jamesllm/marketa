@@ -151,6 +151,9 @@ services:
     image: ${MARKETA_IMAGE}
     restart: unless-stopped
     init: true
+    # Permite llegar a un PostgreSQL instalado en este mismo servidor
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DETRAS_DE_PROXY: ${BEHIND_PROXY:-0}
       RESPALDOS_DIR: /app/respaldos
@@ -384,6 +387,15 @@ restore() {
     rm -rf "$tmp"; echo 'Cancelado'; exit 1
   fi
   if ! en_app src/respaldo.js; then rm -rf "$tmp"; echo 'No se pudo respaldar lo actual. No se cambió nada.' >&2; exit 1; fi
+  # Con PostgreSQL propio, primero se cargan los datos allí: si falla, no cambia nada más
+  if [ -f datos/base.json ]; then
+    chmod 755 "$tmp"; chown -R 1000:1000 "$tmp/datos"
+    dc stop app
+    if ! dc run --rm --no-deps -T -v "$tmp/datos:/nuevo" app node --no-warnings src/importar.js /nuevo/marketa.db; then
+      rm -rf "$tmp"; dc up -d; echo 'No se pudieron cargar los datos en PostgreSQL. No se cambió nada.' >&2; exit 1
+    fi
+    cp -p datos/base.json "$tmp/datos/base.json"
+  fi
   dc stop app
   for d in datos marca publicaciones; do
     [ -d "$tmp/$d" ] || continue
@@ -417,6 +429,7 @@ MSG
   echo '  · contenedores, imagen y certificados HTTPS'
   echo "  · publicaciones, claves, configuración y respaldos en $DIR"
   echo "  · el comando $BIN_LINK"
+  if [ -f datos/base.json ]; then echo '  Los datos guardados en su PostgreSQL NO se borran.'; fi
   echo
   [ $yes = yes ] || keep="$(ask_tty '¿Guardar un respaldo final en /root? (S/n): ')"
   case "${keep:-s}" in n|N|no) keep=n ;; *) keep=s ;; esac
@@ -442,7 +455,8 @@ case "$cmd" in
   start)    dc up -d && wait_healthy && echo "Abierta en $PUBLIC_URL" ;;
   stop)     dc stop ;;
   restart)  dc restart && wait_healthy ;;
-  status)   dc ps; echo; echo "Dirección:  $PUBLIC_URL"; echo "Versión:    $(app_version)" ;;
+  status)   dc ps; echo; echo "Dirección:  $PUBLIC_URL"; echo "Versión:    $(app_version)"
+            if [ -f datos/base.json ]; then echo 'Datos en:   PostgreSQL propio (Ajustes > Base de datos)'; else echo 'Datos en:   base incluida'; fi ;;
   logs)     dc logs -f --tail=200 "${@:-app}" ;;
   url)      echo "$PUBLIC_URL" ;;
   backup)   en_app src/respaldo.js; echo "Carpeta: $DIR/respaldos. Contiene sus claves: guárdelo en un lugar seguro." ;;
@@ -503,6 +517,7 @@ ${G}${B}Marketa está instalada${N}
   Clave       ${B}$KEY${N}   (puede cambiarla en Ajustes > Acceso a esta web)
 
   Siguiente paso: en Ajustes > Conexiones escriba la clave de la IA y conecte sus redes.
+  Para guardar los datos en su PostgreSQL: Ajustes > Base de datos.
   Para traer los datos de su PC: ${B}sudo marketa restore archivo.tar.gz${N}
 
   Comandos: ${B}sudo marketa status${N} · ${B}logs${N} · ${B}backup${N} · ${B}upgrade${N} · ${B}uninstall${N}

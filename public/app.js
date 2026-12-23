@@ -6,6 +6,7 @@ import { previa } from './previa.js';
 import { consumoIA } from './consumo.js';
 import { seccionLogo } from './logo.js';
 import { abrirVersion } from './version.js';
+import { seccionBase } from './base-datos.js';
 import { dialogoOtroVisual, dialogoSubir, dialogoPropio } from './contenido.js';
 import { verPlan, verConsultas, verEventos, verResultados, evidencias } from './planificacion.js';
 
@@ -358,7 +359,7 @@ async function verHistorial() {
 }
 
 async function verAjustes() {
-  const a = estado.ajustes, conexiones = await api('conexiones');
+  const a = estado.ajustes, [conexiones, base] = await Promise.all([api('conexiones'), api('base').catch(() => null)]); // null: el servidor aún es de una versión anterior
   const planActivo = h('input', { type: 'checkbox', checked: a.plan_activo }), planHora = h('input', { type: 'time', value: a.plan_hora, required: true }), eventosActivo = h('input', { type: 'checkbox', checked: a.eventos_activo });
   const planDia = h('select', {}, [1, 2, 3, 4, 5, 6, 0].map((d) => h('option', { value: d, selected: d === a.plan_dia }, DIAS[d][0].toUpperCase() + DIAS[d].slice(1))));
   const activo = h('input', { type: 'checkbox', checked: a.activo }), hora = h('input', { type: 'time', value: a.hora, required: true });
@@ -383,9 +384,10 @@ async function verAjustes() {
         h('fieldset', {}, h('legend', {}, 'Días'), h('div', { className: 'dias' }, dias.map((x) => h('label', { className: 'check' }, x.c, DIAS[x.d][0].toUpperCase() + DIAS[x.d].slice(1)))))),
         h('p', { className: 'nota' }, 'Las horas son de Perú. Cada día se preparan las propuestas del plan; si no hay plan, una publicación general. Publicar siempre requiere su confirmación. Si el servidor estaba apagado, el trabajo del día se hace al encenderlo.'),
         h('div', {}, h('button', { className: 'principal' }, 'Guardar')))),
-    h('section', { id: 'conexiones' }, seccionConexiones(conexiones)),
     h('section', { id: 'acceso' }, seccionAcceso(conexiones.acceso)),
-    h('section', {}, h('h2', {}, 'Versión'), h('p', { className: 'meta bajo' }, 'Qué trae cada versión y si hay una más nueva.'), h('div', { className: 'panel' }, h('button', { type: 'button', onclick: abrirVersion }, icono('actualizar'), 'Ver versión y actualizar')))));
+    h('div', { className: 'columna' }, h('section', { id: 'conexiones' }, seccionConexiones(conexiones)),
+    base && seccionBase(base),
+    h('section', { id: 'version' }, h('h2', {}, 'Versión'), h('p', { className: 'meta bajo' }, 'Qué trae cada versión y si hay una más nueva.'), h('div', { className: 'panel' }, h('button', { type: 'button', onclick: abrirVersion }, icono('actualizar'), 'Ver versión y actualizar'))))));
 }
 
 const CONEXIONES = [

@@ -2,12 +2,6 @@ import { db } from './db.js';
 import { ahoraLima } from './config.js';
 import { trabajoActual } from './trabajos.js';
 
-db.exec(`CREATE TABLE IF NOT EXISTS consumo (
-  id INTEGER PRIMARY KEY, cuando TEXT NOT NULL DEFAULT (datetime('now')), uso TEXT NOT NULL, modelo TEXT NOT NULL,
-  entrada INTEGER NOT NULL, salida INTEGER NOT NULL, cache_escrita INTEGER NOT NULL, cache_leida INTEGER NOT NULL, busquedas INTEGER NOT NULL,
-  costo REAL, parcial INTEGER NOT NULL DEFAULT 0)`);
-if (!db.prepare('PRAGMA table_info(consumo)').all().some((c) => c.name === 'trabajo')) db.exec('ALTER TABLE consumo ADD COLUMN trabajo TEXT'); // de qué trabajo es cada llamada
-
 /** Lo que llevan gastado los trabajos de una publicación: prepararla, reescribir textos y rehacer la imagen o el video. */
 export const costoPublicacion = (id) => db.prepare('SELECT sum(costo) c FROM consumo WHERE trabajo IN (?, ?, ?)').get(`p${id}`, `t${id}`, `v${id}`).c;
 
@@ -45,7 +39,7 @@ export function verConsumo(ahora = new Date()) {
   const porDia = new Map(db.prepare(`SELECT ${local} fecha, ${SUMA} FROM consumo WHERE ${local} >= ? GROUP BY 1`).all(lista[0]).map((x) => [x.fecha, x]));
   const desde = db.prepare('SELECT min(cuando) v FROM consumo').get().v;
   // Lo gastado antes de llevar este registro: solo se conoce el total de tokens de planes y publicaciones.
-  const anterior = db.prepare(`SELECT coalesce(sum(tokens),0) n FROM (SELECT tokens, creada FROM planes UNION ALL SELECT tokens, creada FROM publicaciones) WHERE creada < ?`).get(desde ?? '9999').n;
+  const anterior = db.prepare(`SELECT coalesce(sum(tokens),0) n FROM (SELECT tokens, creada FROM planes UNION ALL SELECT tokens, creada FROM publicaciones) x WHERE creada < ?`).get(desde ?? '9999').n;
   return { total: db.prepare(`SELECT ${SUMA} FROM consumo WHERE ${local} >= ?`).get(lista[0]),
     dias: lista.map((fecha) => ({ fecha, tokens: porDia.get(fecha)?.tokens ?? 0, costo: porDia.get(fecha)?.costo ?? 0 })),
     usos: db.prepare(`SELECT uso, ${SUMA} FROM consumo WHERE ${local} >= ? GROUP BY uso`).all(lista[0]),

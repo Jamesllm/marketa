@@ -1,6 +1,6 @@
 {
   "name": "marketa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,6 +17,7 @@
     "@fontsource-variable/geist-mono": "^5.3.1",
     "express": "^5.3.0",
     "mediabunny": "^1.66.8",
+    "pg": "^8.23.1",
     "puppeteer-core": "^26.3.0",
     "read-excel-file": "^9.3.32",
     "zod": "^4.6.7"

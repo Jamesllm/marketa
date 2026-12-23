@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import express from 'express';
 import { z } from 'zod';
 import { EN_SERVIDOR, RAIZ, REDES, SERVICIOS, admiten, ahoraLima } from './config.js';
-import { db, leerAjustes, guardarAjustes, leerPublicacion, actualizar, huella, recuperarTrasReinicio } from './db.js';
+import { db, leerAjustes, guardarAjustes, leerPublicacion, actualizar, huella, recuperarTrasReinicio, cambiarBase, verBase } from './db.js';
 import { crearMotorClaude, explicar } from './motor.js';
 import { reservar, reservarVersion, generar, exportar, escribirPara, crearCarpeta } from './agente.js';
 import { reservarPlan, generarPlan, verPlanes, leerPropuesta, preguntar, responder, verConversacion, verConversaciones } from './plan.js';
@@ -523,6 +523,17 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
 
   // --- Guía de marca e historial del agente anterior ---
   // --- Versión y actualización ---
+  app.get('/api/base', (req, res) => res.json({ ...verBase(), servidor: EN_SERVIDOR }));
+  const Base = z.object({ host: z.string().trim().regex(/^[A-Za-z0-9_.:-]{1,253}$/, 'El servidor no es válido. Escriba solo el nombre o la IP.'), puerto: z.number().int().min(1).max(65535),
+    base: z.string().trim().min(1, 'Escriba el nombre de la base.').max(63), usuario: z.string().trim().min(1, 'Escriba el usuario.').max(63), clave: z.string().max(500), ssl: z.enum(['no', 'cifrada', 'comprobada']) });
+  app.put('/api/base', (req, res) => {
+    if (hayTrabajos() || db.prepare("SELECT 1 FROM piezas WHERE estado = 'publicando'").get()) throw fallo(409, 'Hay un trabajo en marcha. Espere a que termine o cancélelo antes de cambiar de base.');
+    const existentes = z.enum(['usar', 'reemplazar']).optional().parse(req.body.existentes);
+    try { res.json({ ...cambiarBase(req.body.tipo === 'incluida' ? null : Base.parse(req.body), existentes), servidor: EN_SERVIDOR }); } catch (e) {
+      if (e.ocupada) return res.json({ ocupada: e.ocupada });
+      throw e instanceof z.ZodError || e.status === 409 ? e : fallo(400, e.message);
+    }
+  });
   app.get('/api/sistema', (req, res) => res.json({ version: VERSION, boton: conBoton(), servidor: EN_SERVIDOR, cambios: cambiosLocales }));
   app.get('/api/sistema/nuevas', async (req, res) => res.json(await versionesNuevas()));
   app.get('/api/sistema/actualizacion', (req, res) => res.json({ ...estadoActualizacion(), version: VERSION }));

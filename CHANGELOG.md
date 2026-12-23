@@ -2,6 +2,12 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.1.0 — 2026-12-23
+
+### Nuevo
+- Los datos se pueden guardar en su propio PostgreSQL, desde Ajustes > Base de datos. Marketa copia lo que ya tenía y se puede volver a la base incluida
+- Los respaldos y la restauración funcionan igual con las dos bases
+
 ## 1.0.0 — 2026-12-23
 
 ### Nuevo

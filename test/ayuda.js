@@ -8,6 +8,11 @@ process.env.SALIDA_DIR = path.join(tmp, 'salida');
 process.env.MARCA_DIR = path.join(tmp, 'marca');
 fs.cpSync(new URL('../marca-inicial', import.meta.url), process.env.MARCA_DIR, { recursive: true }); // lo del equipo no entra a las pruebas
 fs.writeFileSync(path.join(process.env.MARCA_DIR, 'clientes-reservados.json'), '["CLIENTE UNO"]');
+// MARKETA_PRUEBA_PG='{"host":...}' corre las mismas pruebas en PostgreSQL, cada archivo en su propio esquema.
+if (process.env.MARKETA_PRUEBA_PG) {
+  fs.mkdirSync(process.env.DATOS_DIR);
+  fs.writeFileSync(path.join(process.env.DATOS_DIR, 'base.json'), JSON.stringify({ ...JSON.parse(process.env.MARKETA_PRUEBA_PG), esquema: `p${process.pid}_${Date.now()}` }));
+}
 export { tmp };
 
 let serie = 0;

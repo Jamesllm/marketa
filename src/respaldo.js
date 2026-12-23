@@ -5,13 +5,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DATOS, RAIZ, SALIDA } from './config.js';
 import { CARPETA } from './marca.js';
-import { db } from './db.js';
+import { copiarEnArchivo, db } from './db.js';
 
 const destino = process.env.RESPALDOS_DIR || path.join(RAIZ, 'respaldos'), auto = process.argv[2] === 'auto';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'marketa-respaldo-'));
 try {
   fs.mkdirSync(path.join(tmp, 'datos'));
-  db.prepare('VACUUM INTO ?').run(path.join(tmp, 'datos/marketa.db')); // copia completa aunque se esté usando
+  copiarEnArchivo(path.join(tmp, 'datos/marketa.db')); // también si los datos están en PostgreSQL
   if (fs.existsSync(path.join(DATOS, 'credenciales.json'))) fs.copyFileSync(path.join(DATOS, 'credenciales.json'), path.join(tmp, 'datos/credenciales.json'));
   for (const [de, a] of [[CARPETA, 'marca'], [SALIDA, 'publicaciones']]) if (fs.existsSync(de)) fs.cpSync(de, path.join(tmp, a), { recursive: true }); else fs.mkdirSync(path.join(tmp, a));
   fs.mkdirSync(destino, { recursive: true });

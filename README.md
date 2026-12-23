@@ -2,7 +2,7 @@
 
 Lee los resultados de cada canal, investiga el mercado, propone qué publicar en la semana y prepara textos, imágenes y videos para LinkedIn, Facebook, Instagram, X, Threads, TikTok y YouTube. Usted revisa, corrige, pide otra versión, rechaza o confirma. **Nada sale a las redes sin su confirmación.**
 
-[Instalación](#instalación-en-un-servidor) · [Actualizar](#actualizar) · [Administración](#administración) · [En su PC](#en-su-pc-sin-docker) · [Uso](#qué-hace-cada-pantalla)
+[Instalación](#instalación-en-un-servidor) · [PostgreSQL](#usar-su-propio-postgresql) · [Actualizar](#actualizar) · [Administración](#administración) · [En su PC](#en-su-pc-sin-docker) · [Uso](#qué-hace-cada-pantalla)
 
 ## Instalación en un servidor
 
@@ -48,6 +48,31 @@ curl -fsSL https://github.com/Jamesllm/marketa/releases/latest/download/install.
 git clone https://github.com/Jamesllm/marketa.git && cd marketa
 sudo ./deploy/install.sh
 ```
+
+### Usar su propio PostgreSQL
+
+Marketa trae su propia base (SQLite, el archivo `datos/marketa.db`) y no necesita nada más. Si prefiere guardar los datos en un PostgreSQL que ya tiene (versión 12 o superior):
+
+1. Cree la base y el usuario, como administrador de PostgreSQL:
+
+   ```sql
+   CREATE ROLE marketa LOGIN PASSWORD 'su-clave';
+   CREATE DATABASE marketa OWNER marketa;
+   ```
+
+2. En Marketa, abra **Ajustes > Base de datos > Usar mi PostgreSQL** y escriba los datos de conexión. Marketa prueba la conexión, copia todo y cambia de base sin reiniciar. Si algo falla, sigue con la anterior.
+
+Si PostgreSQL está en el mismo servidor, escriba `localhost`. Debe aceptar conexiones desde Docker:
+
+- `postgresql.conf`: `listen_addresses = 'localhost,172.17.0.1'`
+- `pg_hba.conf`: `host marketa marketa 172.16.0.0/12 scram-sha-256`
+- Después: `sudo systemctl restart postgresql`. Si usa un firewall, permita el puerto 5432 desde `172.16.0.0/12`.
+
+Si PostgreSQL está en otro contenedor, publique su puerto en el servidor y use `localhost` con ese puerto.
+
+Marketa usa su propio esquema, `marketa`, y no toca otras tablas. Conecte una sola Marketa a cada base. Las imágenes, los videos, la marca y las claves siguen en archivos. Los respaldos incluyen también lo guardado en PostgreSQL.
+
+Si PostgreSQL deja de responder, Marketa muestra el error y se recupera cuando vuelve. Si no va a volver, borre `/opt/marketa/datos/base.json` y ejecute `sudo marketa restart`: usará la base incluida, con los datos que tenía antes del cambio.
 
 ### Llevar los datos de su PC al servidor
 

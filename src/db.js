@@ -1,15 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
 import { DATOS, REDES, SALIDA } from './config.js';
 import { visualDe } from './medio.js';
+import { abrirPostgres, abrirSqlite, contar, copiar } from './motores.js';
 
 fs.mkdirSync(DATOS, { recursive: true });
-export const db = new DatabaseSync(path.join(DATOS, 'marketa.db'));
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
+/** Qué base se usa: sin este archivo, la incluida. Aparte de credenciales.json porque depende del equipo y no va en los respaldos. */
+const CONFIG = path.join(DATOS, 'base.json'), INCLUIDA = path.join(DATOS, 'marketa.db');
+export const leerBase = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(`No se pudo leer ${CONFIG}: ${e.message}`); } };
+function guardarBase(c) {
+  if (!c) return fs.rmSync(CONFIG, { force: true });
+  fs.writeFileSync(`${CONFIG}.tmp`, JSON.stringify(c, null, 2), { mode: 0o600 }); fs.renameSync(`${CONFIG}.tmp`, CONFIG);
+}
+/** Abre una base y crea lo que le falte. */
+export function abrir(c, archivo = INCLUIDA) {
+  const m = c ? abrirPostgres(c) : abrirSqlite(archivo);
+  try { preparar(m); return m; } catch (e) { m.close(); throw e; }
+}
+function preparar(m) {
+m.exec(`
   CREATE TABLE IF NOT EXISTS publicaciones (
     id INTEGER PRIMARY KEY,
     fecha TEXT NOT NULL,
@@ -62,19 +72,58 @@ db.exec(`
     actualizado TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS tareas (nombre TEXT PRIMARY KEY, estado TEXT NOT NULL, detalle TEXT, inicio TEXT NOT NULL, fin TEXT);
+  CREATE TABLE IF NOT EXISTS consumo (
+    id INTEGER PRIMARY KEY, cuando TEXT NOT NULL DEFAULT (datetime('now')), uso TEXT NOT NULL, modelo TEXT NOT NULL,
+    entrada INTEGER NOT NULL, salida INTEGER NOT NULL, cache_escrita INTEGER NOT NULL, cache_leida INTEGER NOT NULL, busquedas INTEGER NOT NULL,
+    costo REAL, parcial INTEGER NOT NULL DEFAULT 0
+  );
 `);
 
 // Columnas agregadas después de la primera versión.
-const hay = new Set(db.prepare('PRAGMA table_info(publicaciones)').all().map((c) => c.name));
-for (const [c, t] of Object.entries({ formato: "TEXT NOT NULL DEFAULT 'imagen'", propuesta_id: 'INTEGER', version_de: 'INTEGER', instruccion: 'TEXT', investigacion: 'TEXT', video: 'TEXT', rechazo: 'TEXT' })) {
-  if (!hay.has(c)) db.exec(`ALTER TABLE publicaciones ADD COLUMN ${c} ${t}`);
-}
-const enPiezas = db.prepare('PRAGMA table_info(piezas)').all().map((c) => c.name);
-for (const c of ['envio', 'visual']) if (!enPiezas.includes(c)) db.exec(`ALTER TABLE piezas ADD COLUMN ${c} TEXT`); // número del envío en Buffer; imagen o video propio de esa red
+const agregar = (t, columnas) => { const hay = m.columnas(t); for (const [c, tipo] of Object.entries(columnas)) if (!hay.includes(c)) m.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${tipo}`); };
+agregar('publicaciones', { formato: "TEXT NOT NULL DEFAULT 'imagen'", propuesta_id: 'INTEGER', version_de: 'INTEGER', instruccion: 'TEXT', investigacion: 'TEXT', video: 'TEXT', rechazo: 'TEXT' });
+agregar('piezas', { envio: 'TEXT', visual: 'TEXT' }); // número del envío en Buffer; imagen o video propio de esa red
+agregar('consumo', { trabajo: 'TEXT' }); // de qué trabajo es cada llamada
 // Por día puede haber una publicación general, una por cada propuesta del plan y las que suba el equipo.
-db.exec(`DROP INDEX IF EXISTS una_por_dia;
+m.exec(`DROP INDEX IF EXISTS una_por_dia;
   DROP INDEX IF EXISTS una_vigente;
   CREATE UNIQUE INDEX IF NOT EXISTS una_vigente_2 ON publicaciones(fecha, ifnull(propuesta_id, CASE WHEN origen = 'propia' THEN -id ELSE 0 END)) WHERE estado IN ('generando','lista');`);
+}
+
+let actual;
+try { actual = abrir(leerBase()); } catch (e) {
+  if (!leerBase()) throw e;
+  console.error(`${e.message}\nMarketa no arranca sin su base de datos. Cuando PostgreSQL responda, enciéndala de nuevo. Para usar la base incluida, borre ${CONFIG}.`);
+  process.exit(1);
+}
+export const db = { prepare: (s) => actual.prepare(s), exec: (s) => actual.exec(s), close: () => actual.close() };
+
+export function verBase() {
+  const c = leerBase();
+  return actual.tipo === 'incluida' ? { tipo: 'incluida' } : { tipo: 'postgres', version: actual.version, host: c.host, puerto: c.puerto, base: c.base, usuario: c.usuario, ssl: c.ssl };
+}
+/** Cambia de base sin reiniciar y lleva los datos. `existentes` decide qué hacer si PostgreSQL ya tiene datos de Marketa: usar | reemplazar. */
+export function cambiarBase(c, existentes) {
+  if (!c && actual.tipo === 'incluida') return verBase();
+  const nueva = abrir(c);
+  try {
+    const n = c ? contar(nueva) : 0;
+    if (n && !existentes) throw Object.assign(new Error('Esa base ya tiene datos de Marketa.'), { status: 409, ocupada: n });
+    if (!n || existentes === 'reemplazar') copiar(actual, nueva);
+    guardarBase(c);
+  } catch (e) { nueva.close(); throw e; }
+  const anterior = actual; actual = nueva; anterior.close();
+  recuperarTrasReinicio();
+  return verBase();
+}
+/** Copia completa en un archivo, aunque se esté usando. */
+export function copiarEnArchivo(archivo) {
+  if (actual.tipo === 'incluida') return void actual.prepare('VACUUM INTO ?').run(archivo);
+  const m = abrir(null, archivo);
+  try { copiar(actual, m); } finally { m.close(); }
+}
+/** Lleva a la base en uso los datos de un archivo de respaldo. */
+export function importarArchivo(archivo) { const m = abrir(null, archivo); try { copiar(m, actual); } finally { m.close(); } }
 
 const DEFECTO = { activo: true, hora: '07:00', dias: [1, 2, 3, 4, 5], plan_activo: true, plan_dia: 1, plan_hora: '06:00', eventos_activo: true, redes: ['linkedin', 'facebook', 'instagram'], redes_elegidas: false };
 export function leerAjustes() {

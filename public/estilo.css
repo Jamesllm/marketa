@@ -393,6 +393,7 @@ select.corto{width:auto}
 .ajustes{display:grid;grid-template-columns:minmax(0,1fr);gap:32px}
 .ajustes .titulo{margin-bottom:12px}
 .ajustes form{padding:20px;display:grid;gap:16px}
+.ajustes .columna{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;align-content:start}.columna>section:not(#conexiones)>.panel{padding:20px;display:grid;gap:16px;justify-items:start}
 .meta.bajo{margin:4px 0 12px}
 .grupo{display:grid;gap:12px}
 .grupo+.grupo{padding-top:16px;border-top:1px solid var(--linea)}
@@ -480,7 +481,7 @@ dialog h2{font-size:18px;line-height:24px}
   .consulta .previas{position:sticky;top:24px}.consulta .previas ul{max-height:calc(100dvh - 96px);overflow:auto;scrollbar-width:thin}
   .en-ajustes,.en-marca{column-gap:24px}
   .en-ajustes{grid-template:"redes conexiones" auto "trabajo conexiones" auto "acceso conexiones" 1fr/minmax(0,5fr) minmax(0,6fr)}
-  .en-ajustes>:nth-child(1){grid-area:redes}.en-ajustes>:nth-child(2){grid-area:trabajo}.en-ajustes>#conexiones{grid-area:conexiones}.en-ajustes>#acceso{grid-area:acceso}
+  .en-ajustes>:nth-child(1){grid-area:redes}.en-ajustes>:nth-child(2){grid-area:trabajo}.en-ajustes>.columna{grid-area:conexiones}.en-ajustes>#acceso{grid-area:acceso}
   .en-marca{grid-template:"guia logo" auto "guia reservados" auto "guia historial" 1fr/minmax(0,3fr) minmax(0,2fr)}
   .en-marca>:nth-child(1){grid-area:logo}.en-marca>:nth-child(2){grid-area:guia}.en-marca>:nth-child(3){grid-area:historial}.en-marca>:nth-child(4){grid-area:reservados}
   .en-marca>:nth-child(2) textarea{min-height:calc(100dvh - 264px)}

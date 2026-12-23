@@ -135,7 +135,7 @@ export const Busqueda = z.object({
     motivo: z.string().describe('Por qué conviene o no a DRAGO, en 1 o 2 frases'), contenido: z.string().describe('Qué publicar antes, durante o después. Vacío si no aplica') })),
 });
 const tarea = (estado, detalle) => db.prepare(`INSERT INTO tareas VALUES ('eventos', ?, ?, datetime('now'), CASE WHEN ?1 <> 'en curso' THEN datetime('now') END)
-  ON CONFLICT(nombre) DO UPDATE SET estado = excluded.estado, detalle = excluded.detalle, inicio = CASE WHEN excluded.estado = 'en curso' THEN excluded.inicio ELSE inicio END, fin = excluded.fin`).run(estado, detalle);
+  ON CONFLICT(nombre) DO UPDATE SET estado = excluded.estado, detalle = excluded.detalle, inicio = CASE WHEN excluded.estado = 'en curso' THEN excluded.inicio ELSE tareas.inicio END, fin = excluded.fin`).run(estado, detalle);
 export const verTarea = () => { const t = db.prepare(`SELECT * FROM tareas WHERE nombre = 'eventos'`).get(); return t ? { ...t, avance: t.estado === 'en curso' ? avance('eventos') : null } : null; };
 export function reservarBusqueda() {
   if (verTarea()?.estado === 'en curso') throw Object.assign(new Error('Ya se están buscando eventos.'), { status: 409 });

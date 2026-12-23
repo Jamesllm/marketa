@@ -106,7 +106,7 @@ ${rechazos().map((x) => `${x.tema}: ${x.motivo}`).join('\n') || 'Nada'}
 /** Motivos por los que el equipo rechazó algo: orientan las siguientes propuestas. */
 export const rechazos = () => db.prepare(`SELECT tema, motivo FROM (
   SELECT tema, motivo, id FROM propuestas WHERE estado = 'rechazada' AND motivo <> '' UNION ALL
-  SELECT tema, rechazo, id FROM publicaciones WHERE rechazo <> '' AND tema IS NOT NULL) ORDER BY id DESC LIMIT 15`).all();
+  SELECT tema, rechazo, id FROM publicaciones WHERE rechazo <> '' AND tema IS NOT NULL) x ORDER BY id DESC LIMIT 15`).all();
 
 const REGLAS = `Reglas de evidencia:
 - No suponga. Toda recomendación se apoya en evidencias: datos propios (código exacto), eventos del calendario (código exacto) o páginas web que abrió y leyó hoy (URL exacta, incluida también en "fuentes").
