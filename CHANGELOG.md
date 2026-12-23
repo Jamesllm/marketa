@@ -2,6 +2,11 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.1.1 — 2026-12-23
+
+### Arreglos
+- `sudo marketa restore` encuentra el archivo en la carpeta donde usted está, sin escribir la ruta completa
+
 ## 1.1.0 — 2026-12-23
 
 ### Nuevo

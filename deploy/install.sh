@@ -200,6 +200,7 @@ DIR="${MARKETA_DIR:-/opt/marketa}"
 BIN_LINK=/usr/local/bin/marketa
 [ -f "$DIR/.env" ] || { echo "No hay instalación de Marketa en $DIR" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || { echo "Use sudo: sudo marketa ${*:-help}" >&2; exit 1; }
+ORIGEN="$PWD"   # las rutas que escribe la persona parten de su carpeta
 cd "$DIR"
 set -a; . ./.env; set +a
 MARKETA_SOURCE="${MARKETA_SOURCE:-}"
@@ -377,7 +378,9 @@ self_update() {
 # Reemplaza los datos por los de un respaldo, hecho aquí o en otra PC con "npm run respaldo"
 restore() {
   local f="${1:-}" tmp d
-  [ -f "$f" ] || { echo 'Uso: sudo marketa restore <archivo.tar.gz>' >&2; exit 1; }
+  [ -n "$f" ] || { echo 'Uso: sudo marketa restore <archivo.tar.gz>' >&2; exit 1; }
+  case "$f" in /*) ;; *) f="$ORIGEN/$f" ;; esac
+  [ -f "$f" ] || { echo "No existe el archivo $f" >&2; exit 1; }
   f="$(realpath "$f")"
   tmp="$(mktemp -d "$DIR/.restaurar-XXXXXX")"
   if ! tar -xzf "$f" -C "$tmp" --no-same-owner --no-same-permissions || [ ! -f "$tmp/datos/marketa.db" ] || [ -n "$(find "$tmp" -type l -print -quit)" ]; then
