@@ -84,12 +84,12 @@ export function puntoPropio({ formato, ancho, alto, segundos }, redes) {
     sustento: `Mide ${ancho} x ${alto}${video ? ` y dura ${Math.round(segundos)} segundos` : ''}. ${notas.map((n) => `${n} `).join('')}La IA no lo revisó: confirme que se lee bien, que sus datos coinciden con los textos y que tiene permiso para usarlo.` };
 }
 
-/** Rehace solo la imagen o el video de una red, a su medida, con los datos de los textos ya revisados. No investiga: gasta poco. */
-export async function rehacer(p, { red, formato, instruccion, motor, carpeta, renderizar = renderizarReal, grabar = grabarReal }) {
+/** Lo que se le pide a la IA para rehacer la imagen o el video de una red. */
+function pedidoVisual(p, { red, formato, instruccion }) {
   const video = formato === 'video', lista = fotos(), medida = medidaDe(red), pieza = p.piezas.find((x) => x.red === red), antes = visualDe(p, pieza);
   const actual = antes.formato === formato ? antes.contenido : null, donde = red === 'directus' ? 'el artículo del blog de drago.pe' : REDES[red].nombre;
   const esquema = z.object({ contenido: video ? ContenidoVideo : ContenidoImagen, alt: z.string().describe(`Texto alternativo ${video ? 'del video' : 'de la imagen'}, máximo 120 caracteres`) });
-  const base = `Prepare ${video ? 'un video vertical de unos 20 segundos, sin locución: de 3 a 5 escenas de texto animado que cuenten una sola idea en orden' : `la imagen de ${MEDIDAS[medida].texto}: plantilla "foto" cuando una foto real corresponda al tema, "lista" para consejos`} para ${donde}. Adecúe el titular, el tono y la cantidad de texto a cómo se mira ${red === 'directus' ? 'un artículo' : 'esa red'}.
+  return { video, lista, medida, esquema, base: `Prepare ${video ? 'un video vertical de unos 20 segundos, sin locución: de 3 a 5 escenas de texto animado que cuenten una sola idea en orden' : `la imagen de ${MEDIDAS[medida].texto}: plantilla "foto" cuando una foto real corresponda al tema, "lista" para consejos`} para ${donde}. Adecúe el titular, el tono y la cantidad de texto a cómo se mira ${red === 'directus' ? 'un artículo' : 'esa red'}.
 
 Tema: ${p.tema}
 
@@ -103,7 +103,14 @@ Use solo datos que figuren en esos textos, sin cambiar su sentido ni sus condici
 Fotos disponibles:
 ${lista.map((f) => `- ${f.id}: ${f.descripcion}`).join('\n')}
 ${actual && !actual.propio ? `\nContenido actual, que el equipo quiere cambiar:\n${JSON.stringify(actual)}\n` : ''}
-${instruccion ? `El equipo pide este cambio, que debe notarse:\n${instruccion}` : 'Proponga una alternativa claramente distinta: otro titular, otro orden u otra plantilla.'}`;
+${instruccion ? `El equipo pide este cambio, que debe notarse:\n${instruccion}` : 'Proponga una alternativa claramente distinta: otro titular, otro orden u otra plantilla.'}` };
+}
+/** Tamaño de ese pedido, para estimar su costo antes de hacerlo. */
+export const letrasVisual = (p, d) => sistema().length + pedidoVisual(p, d).base.length;
+
+/** Rehace solo la imagen o el video de una red, a su medida, con los datos de los textos ya revisados. No investiga: gasta poco. */
+export async function rehacer(p, { red, formato, instruccion, motor, carpeta, renderizar = renderizarReal, grabar = grabarReal }) {
+  const { video, lista, medida, esquema, base } = pedidoVisual(p, { red, formato, instruccion });
   const pedir = async (o) => { seguir(); return (await motor.pedir({ sistema: sistema(), esfuerzo: 'low', ...o })).datos; };
   const revisar = (c) => (video ? revisarVideo(c, lista) : revisarImagen(c, lista));
   let r, problemas = [], segundos = 0, dibujado = false;

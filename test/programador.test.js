@@ -32,3 +32,9 @@ test('anuncia la próxima fecha saltando el fin de semana', () => {
   assert.deepEqual(proxima(lima('2026-12-22T05:00')), { fecha: '2026-12-22', hora: '07:00' });
   assert.deepEqual(proxima(lima('2026-12-25T12:00')), { fecha: '2026-12-28', hora: '07:00' });
 });
+test('lo aprobado sale aunque otra tarea esté ocupada', async () => {
+  const { iniciarProgramador } = await import('../src/programador.js');
+  guardarAjustes({ activo: false, plan_activo: false, eventos_activo: false });
+  let salidas = 0; const t = iniciarProgramador({ metricas: () => new Promise(() => {}), programadas: async () => { salidas++; } });
+  await new Promise((ok) => setImmediate(ok)); clearInterval(t); assert.equal(salidas, 1);
+});

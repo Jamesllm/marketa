@@ -4,7 +4,8 @@ import { pantallaEntrar, pantallaTemporal, verAuditoria, verUsuarios } from './u
 import { icono } from './iconos.js';
 import { marcaRed, tieneMarca } from './marcas.js';
 import { previa } from './previa.js';
-import { consumoIA } from './consumo.js';
+import { consumoIA, dinero, listaPartes, notaEstimado, paginaCostos } from './consumo.js';
+import { cuandoSale, dialogoProgramar, dialogoRecordar } from './salidas.js';
 import { seccionLogo } from './logo.js';
 import { abrirVersion } from './version.js';
 import { seccionBase } from './base-datos.js';
@@ -12,7 +13,7 @@ import { dialogoOtroVisual, dialogoSubir, dialogoPropio } from './contenido.js';
 import { verPlan, verConsultas, verEventos, verResultados, evidencias } from './planificacion.js';
 
 const TIPOS = { noticia: 'Noticia', consejo: 'Consejo práctico', caso: 'Caso real' };
-const PIEZA = { borrador: ['Por aprobar', 'pend'], publicando: ['Publicando', ''], publicada: ['Publicada', 'ok'], error: ['No salió', 'mal'], incierta: ['Por revisar', 'mal'] };
+const PIEZA = { borrador: ['Por aprobar', 'pend'], programada: ['Programada', 'ok'], publicando: ['Publicando', ''], publicada: ['Publicada', 'ok'], error: ['No salió', 'mal'], incierta: ['Por revisar', 'mal'] };
 const PASOS = ['Buscando noticias y eligiendo el tema', 'Escribiendo los textos', 'Verificando fuentes y cifras', 'Diseñando la imagen', 'Produciendo el video'];
 
 let estado, pub, vistaPrevia, red = 'linkedin', reloj, guardando = Promise.resolve();
@@ -39,6 +40,7 @@ async function ir() {
     else if (ruta === 'eventos') await verEventos({ estado, volver });
     else if (ruta === 'resultados') await verResultados({ estado });
     else if (ruta === 'historial') await verHistorial();
+    else if (ruta === 'costos') vista.replaceChildren(titulo(), paginaCostos(await api('costos')));
     else if (ruta === 'ajustes') await verAjustes();
     else if (ruta === 'marca') await verMarca();
     else if (ruta === 'usuarios') await verUsuarios({ estado });
@@ -103,6 +105,7 @@ function verHoy() {
     puede('ia', 'editar') && h('form', { className: 'panel', onsubmit: intentar(async () => { await api('generar', 'POST', { indicacion: indicacion.value, formato: formato.value }); await ir(); avisar('Empezó la preparación. Puede seguir usando la web.'); }) },
       puede('ia') && h('label', { className: 'campo' }, h('span', {}, 'Tema o indicación (opcional)'), indicacion),
       puede('ia') && h('label', { className: 'campo' }, h('span', {}, 'Formato'), formato),
+      puede('ia') && notaEstimado(formato, (f) => api(`estimacion?formato=${f}`)),
       h('div', { className: 'acciones' }, puede('ia') && h('button', { className: 'principal', disabled: !estado.motor.listo }, 'Generar publicación'), puede('editar') && h('button', { type: 'button', onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))))));
 }
 
@@ -132,7 +135,7 @@ function verPublicacion() {
   if (pub.estado === 'generando') return verAvance();
   if (!pub.piezas.length) return vista.replaceChildren(titulo(), h('div', { className: 'vacio' }, h('p', { className: 'meta' }, fechaLarga(pub.fecha)), h('h2', { className: 'tema' }, pub.tema || 'No se completó'), h('p', { className: 'motivo' }, pub.error)));
   if (!pub.piezas.some((x) => x.red === red)) red = pub.piezas[0].red;
-  const salio = pub.piezas.some((x) => ['publicada', 'publicando', 'incierta'].includes(x.estado));
+  const salio = pub.piezas.some((x) => ['programada', 'publicada', 'publicando', 'incierta'].includes(x.estado));
   vista.replaceChildren(
     titulo(), franjaMotor() ?? '', otrasDeHoy(),
     h('div', { className: 'cabecera' },
@@ -155,9 +158,10 @@ function pintarPrevia() {
   vistaPrevia = previa(pub, x);
   $('#previa').replaceChildren(vistaPrevia.nodo);
   // Siempre a la vista. Si en esta red ya no se puede cambiar, se dice por qué.
-  const no = pub.estado !== 'lista' ? 'Esta publicación ya no está vigente.' : !['borrador', 'error'].includes(x.estado) ? `Ya salió, o pudo salir, en ${x.nombre}: esa imagen ya no se cambia desde aquí.${pub.piezas.some((p) => ['borrador', 'error'].includes(p.estado)) ? ' Elija otra red para cambiar la suya.' : ''}` : '';
+  const no = pub.estado !== 'lista' ? 'Esta publicación ya no está vigente.' : x.estado === 'programada' ? 'Está programada con esta versión. Quite la programación para cambiarla.' : !['borrador', 'error'].includes(x.estado) ? `Ya salió, o pudo salir, en ${x.nombre}: esa imagen ya no se cambia desde aquí.${pub.piezas.some((p) => ['borrador', 'error'].includes(p.estado)) ? ' Elija otra red para cambiar la suya.' : ''}` : '';
   $('#cambiar').replaceChildren(!puede('ia', 'editar') ? '' : h('div', { className: 'cambiar', role: 'group', 'aria-label': `Cambiar la imagen o el video de ${x.nombre}` },
     puede('ia') && h('button', { disabled: !!no || !estado.motor.listo, onclick: conTextoGuardado(dialogoOtroVisual) }, icono('actualizar'), x.visual.formato === 'video' ? 'Generar otro' : 'Generar otra'),
+    puede('ia') && x.visual.formato !== 'video' && x.visual.formatos.includes('video') && h('button', { disabled: !!no || !estado.motor.listo, onclick: conTextoGuardado((...a) => dialogoOtroVisual(...a, 'video')) }, icono('video'), 'Generar video'),
     puede('editar') && h('button', { disabled: !!no, onclick: conTextoGuardado(dialogoSubir) }, icono('subir'), 'Subir mi archivo'), no && h('p', { className: 'nota' }, no)));
   $('#pie-previa').replaceChildren(h('p', {}, h('strong', {}, 'Texto alternativo: '), x.visual.alt), descargas(x));
 }
@@ -182,7 +186,7 @@ function pedirVersion() {
   }) },
     h('label', { className: 'campo' }, h('span', {}, '¿Qué debe cambiar?'), que),
     h('label', { className: 'campo' }, h('span', {}, 'Formato'), formato),
-    h('label', { className: 'check' }, investigar, 'Investigar de nuevo antes de escribir'),
+    h('label', { className: 'check' }, investigar, 'Investigar de nuevo antes de escribir'), notaEstimado(formato, (f) => api(`estimacion?formato=${f}`)),
     h('p', { className: 'nota' }, pub.puedeReusar ? 'Si no la marca, usa las mismas fuentes. La versión actual se conserva en el historial.' : 'Esta publicación no guardó su investigación, así que se investiga de nuevo. La versión actual se conserva en el historial.'),
     h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Generar otra versión'), cancelar())));
 }
@@ -211,6 +215,7 @@ function porDonde(x, fija = false) {
   return h('p', { className: 'por-donde' }, led(), marcaRed(x.red, 16), h('span', {}, h('strong', {}, 'Sin conectar'), ', se publica a mano. ', puede('admin') && h('a', { href: '/ajustes' }, 'Conectar en Ajustes')));
 }
 
+const cuentaDe = (x) => { const c = x.cuentas.find((y) => y.id === x.canal)?.nombre ?? (x.salida?.canal === x.canal && x.salida?.cuenta); return c ? `, en «${c}»` : ''; };
 /** La IA escribe el texto de una red. Mientras tanto se puede cancelar. */
 async function escribir(nombre, pedido) {
   const id = pub.id, trabajando = h('div', { className: 'formulario' },
@@ -254,8 +259,12 @@ function pintarEditor() {
   area.addEventListener('input', () => { sucio = true; vistaPrevia.escribir(area.value); guardado.textContent = 'Guardando…'; clearTimeout(t); t = setTimeout(() => guardar().catch(() => {}), 700); });
   area.addEventListener('blur', () => guardar().catch(() => {}));
 
+  const alCambiar = async (nueva) => { if (pub?.id === nueva.id && $('#editor')) { pub = nueva; verPublicacion(); } };
+  const programar = intentar(async () => { await guardar(); dialogoProgramar(pub, x.red, salidaDe, alCambiar); });
+  const recordar = puede('publicar') && pub.estado === 'lista' && x.grupos.length > 0 && h('button', { disabled: n > 0, onclick: intentar(async () => { await guardar(); dialogoRecordar(pub, pub.piezas.find((p) => p.id === x.id), alCambiar); }) }, icono('reloj'), 'Recordar en un grupo');
   const acciones = abierta
     ? [puede('publicar') && h('button', { className: 'principal', disabled: n > 0, onclick: intentar(async () => { await guardar(); confirmarPublicacion(x.id); }) }, s.conectada ? `Publicar en ${x.nombre}` : `Preparar para ${x.nombre}`),
+      puede('publicar') && s.conectada && h('button', { disabled: n > 0, onclick: programar }, icono('reloj'), 'Programar'), recordar,
       h('button', { onclick: intentar(async () => { await navigator.clipboard.writeText(area.value); avisar('Texto copiado'); }) }, icono('copiar'), 'Copiar texto'),
       puede('ia') && h('button', { className: copia ? 'principal' : '', disabled: !estado.motor.listo, onclick: reescribir }, icono('actualizar'), `Reescribir para ${x.nombre}`),
       puede('editar') && pub.piezas.length > 1 && h('button', { className: 'sutil', onclick: intentar(async () => {
@@ -264,12 +273,14 @@ function pintarEditor() {
       }) }, 'Quitar red'),
       !puede('publicar') && h('span', { className: 'nota' }, 'La publica alguien con ese permiso.'),
       n > 0 && h('span', { className: 'nota' }, n === 1 ? 'Falta confirmar 1 punto de la verificación.' : `Faltan confirmar ${n} puntos de la verificación.`)]
-    : [x.enlace && h('a', { className: 'boton', href: x.enlace, target: '_blank', rel: 'noopener' }, icono('abrir'), `Ver en ${x.nombre}`),
+    : x.estado === 'programada' ? [h('p', { className: 'sale' }, icono('reloj'), h('span', {}, h('strong', {}, `Sale sola: ${cuandoSale(x.programada)}`), `Hora de Perú${cuentaDe(x)}. La aprobó ${x.aprobo}.`)),
+      puede('publicar') && h('button', { onclick: intentar(async () => { pub = await api(`piezas/${x.id}/desprogramar`, 'POST'); verPublicacion(); avisar(`Ya no saldrá sola en ${x.nombre}.`); }) }, 'Quitar programación'), recordar]
+    : [recordar, x.enlace && h('a', { className: 'boton', href: x.enlace, target: '_blank', rel: 'noopener' }, icono('abrir'), `Ver en ${x.nombre}`),
       x.estado === 'publicada' && h('span', { className: 'nota' }, x.via === 'manual' ? 'La publicó una persona a mano.' : 'Publicada desde esta web.')];
 
   $('#editor').replaceChildren(
     h('div', { className: 'redes', role: 'tablist' }, pub.piezas.map((p) => h('button', { role: 'tab', 'aria-selected': String(p.red === red),
-      onclick: intentar(async () => { await guardar(); red = p.red; pintarEditor(); pintarPrevia(); }) }, led(PIEZA[p.estado][1]), p.nombre, h('small', {}, PIEZA[p.estado][0]))),
+      onclick: intentar(async () => { await guardar(); red = p.red; pintarEditor(); pintarPrevia(); }) }, led(PIEZA[p.estado][1]), p.nombre, h('small', {}, p.estado === 'programada' ? cuandoSale(p.programada) : PIEZA[p.estado][0]))),
       puede('ia') && pub.redesLibres.length > 0 && h('select', { 'aria-label': 'Agregar otra red', disabled: !estado.motor.listo, onchange: intentar(async (ev) => {
         const nueva = ev.target.value; ev.target.value = '';
         await guardar();
@@ -286,7 +297,8 @@ function pintarEditor() {
           }) }, 'Comprobar'),
           h('a', { className: 'boton', href: x.abrir, target: '_blank', rel: 'noopener' }, `Abrir ${x.nombre}`),
           h('button', { onclick: resolver(x, true) }, 'Sí se publicó'), h('button', { onclick: resolver(x, false) }, 'No se publicó'))),
-      area, h('div', { className: 'estado-texto' }, guardado), avisos, abierta && porDonde(x), h('div', { className: 'acciones' }, acciones)));
+      area, h('div', { className: 'estado-texto' }, guardado), avisos, abierta && porDonde(x), h('div', { className: 'acciones' }, acciones),
+      x.recordatorios.length > 0 && h('p', { className: 'nota' }, `Recordatorios pedidos a Buffer: ${x.recordatorios.map((r) => `${r.nombre}, ${cuandoSale(r.cuando)}`).join('; ')}.`)));
 }
 const resolver = (x, publicada) => intentar(async () => { pub = await api(`piezas/${x.id}/resolver`, 'POST', { publicada }); verPublicacion(); avisar(publicada ? 'Marcada como publicada.' : 'Lista para volver a publicarla.'); });
 
@@ -305,6 +317,7 @@ function pintarVerificacion() {
               try { pub = await api(`publicaciones/${pub.id}/verificacion/${i}`, 'POST', { confirmado: c.checked }); } catch (e) { c.checked = !c.checked; throw e; }
               pintarEditor(); pintarVerificacion();
             }) }), 'Lo revisé y lo confirmo')))))),
+    pub.gasto?.costo > 0 ? h('section', { className: 'seccion' }, h('h2', {}, 'Costo de la IA'), h('p', { className: 'meta' }, `${dinero(pub.gasto.costo)} en total${pub.gasto.sinPrecio ? ', sin contar un modelo sin tarifa registrada' : ''}. Estimado con las tarifas públicas.`), h('div', { className: 'panel' }, listaPartes(pub.gasto.partes))) : '',
     !pub.fuentes.length ? '' : h('section', { className: 'seccion' }, h('h2', {}, 'Fuentes'), h('p', { className: 'meta' }, 'Páginas leídas para preparar esta publicación.'),
       h('ul', { className: 'panel fuentes' }, pub.fuentes.map((f) => h('li', {},
         /^https?:\/\//.test(f.url) ? h('a', { href: f.url, target: '_blank', rel: 'noopener noreferrer' }, f.titulo || f.url) : f.titulo, ' ',
@@ -360,7 +373,7 @@ async function verHistorial() {
       h('thead', {}, h('tr', {}, ['Fecha', 'Tema', 'Servicio', 'Estado'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, l.map((p) => h('tr', {}, h('td', { className: 'fecha' }, p.fecha.split('-').reverse().join('/')),
         h('td', {}, h('a', { href: `/publicaciones/${p.id}` }, p.tema || 'Sin tema')), h('td', {}, p.servicio ?? ''),
-        h('td', {}, E[p.estado] ?? h('div', { className: 'estados' }, p.piezas.map((x) => h('span', { className: 'pildora' }, led(PIEZA[x.estado][1]), `${x.nombre}: ${PIEZA[x.estado][0].toLowerCase()}`)))))))))
+        h('td', {}, E[p.estado] ?? h('div', { className: 'estados' }, p.piezas.map((x) => h('span', { className: 'pildora' }, led(PIEZA[x.estado][1]), `${x.nombre}: ${x.estado === 'programada' ? cuandoSale(x.programada) : PIEZA[x.estado][0].toLowerCase()}`)))))))))
       : h('p', { className: 'motivo' }, 'Aquí quedarán todas las publicaciones, también las rechazadas.'));
 }
 
@@ -388,7 +401,7 @@ async function verAjustes() {
         h('div', { className: 'grupo' }, h('label', { className: 'check' }, activo, 'Preparar las publicaciones de cada día'),
         h('label', { className: 'campo corto' }, h('span', {}, 'Hora de las publicaciones'), hora),
         h('fieldset', {}, h('legend', {}, 'Días'), h('div', { className: 'dias' }, dias.map((x) => h('label', { className: 'check' }, x.c, DIAS[x.d][0].toUpperCase() + DIAS[x.d].slice(1)))))),
-        h('p', { className: 'nota' }, 'Las horas son de Perú. Cada día se preparan las propuestas del plan; si no hay plan, una publicación general. Publicar siempre requiere su confirmación. Si el servidor estaba apagado, el trabajo del día se hace al encenderlo.'),
+        h('p', { className: 'nota' }, 'Las horas son de Perú. Cada día se preparan las propuestas del plan; si no hay plan, una publicación general. Nada se publica sin que una persona lo apruebe antes. Si el servidor estaba apagado, el trabajo del día se hace al encenderlo.'),
         h('div', {}, h('button', { className: 'principal' }, 'Guardar')))),
     admin && h('section', { id: 'acceso' }, seccionAcceso(conexiones.acceso)),
     admin && h('div', { className: 'columna' }, h('section', { id: 'conexiones' }, seccionConexiones(conexiones)),

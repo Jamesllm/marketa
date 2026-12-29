@@ -57,7 +57,7 @@ export function proxima(ahora = new Date()) {
   return null;
 }
 
-export function iniciarProgramador({ publicacion, plan, eventos, metricas }) {
+export function iniciarProgramador({ publicacion, plan, eventos, metricas, programadas }) {
   const ultimo = {};
   const probar = async (nombre, f) => {
     try { await f(); delete ultimo[nombre]; } catch (e) {
@@ -75,6 +75,10 @@ export function iniciarProgramador({ publicacion, plan, eventos, metricas }) {
     await probar('publicación', async () => { if (hayTrabajos()) return; const [p] = pendientes(); if (p !== undefined) await publicacion(p); });
     ocupado = false;
   };
-  tic();
+  // Lo aprobado sale a su hora aunque la IA esté ocupada con otra cosa.
+  let saliendo = false;
+  const salidas = async () => { if (saliendo) return; saliendo = true; await probar('salidas', programadas); saliendo = false; };
+  salidas(); tic();
+  setInterval(salidas, 20000).unref();
   return setInterval(tic, 30000);
 }

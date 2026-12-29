@@ -144,6 +144,8 @@ Cada recomendación cita datos que el servidor comprueba: si la IA cita un dato 
 
 **Trabajo automático** (Ajustes): el plan se prepara los lunes a las 06:00, las publicaciones a las 07:00 y los eventos se buscan cada 7 días. Todo consume uso de la IA y todo queda como borrador: publicar siempre lo decide una persona. Los anuncios son recomendaciones; la web no crea campañas ni gasta.
 
+**Costos.** Esa página muestra el gasto del mes y lo que costó cada publicación, separado en investigación, textos, verificación, imagen y video. Antes de generar una publicación, una imagen o un video se muestra un costo aproximado; el cobro real está en Claude Console.
+
 **Consumo de la IA.** Ajustes > Conexiones > IA muestra los tokens y el dinero de los últimos 30 días. El dinero es un cálculo con las tarifas públicas, que están al inicio de `src/consumo.js`: si Anthropic las cambia, actualícelas ahí. El cobro real está en Claude Console.
 
 **Cancelar y límites de gasto.** El plan, la búsqueda de eventos, las publicaciones en preparación y las consultas tienen un botón **Cancelar** que corta la conexión con la IA. No se guarda nada de ese trabajo ni se vuelve a lanzar solo; lo que la IA ya consumió sí se cobra. Cada llamada a la IA se detiene sola a los 8 minutos, y cada investigación continúa como máximo 3 veces, con unas 6 búsquedas y 8 páginas. Lo automático va de uno en uno. Los topes están al inicio de `src/motor.js`.
@@ -181,6 +183,10 @@ En **Ajustes > Conexiones**. Sin conexión, la web prepara el texto y la imagen 
 3. Péguela en **Ajustes > Conexiones > Buffer** y pulse "Guardar y probar". Si una red tiene varias cuentas, elija en cuál se publica.
 
 El botón **Publicar** muestra la cuenta de destino, pide confirmación y publica en el momento. El plan de Buffer limita cuántas cuentas se conectan.
+
+**Aprobar y programar.** El botón **Programar** muestra cómo queda en cada red y pide día y hora (de Perú). Usted aprueba una vez y Marketa publica sola en las redes marcadas, con exactamente lo aprobado. Mientras espera no se puede cambiar; **Quitar programación** la detiene hasta que salga. El servidor debe estar encendido a esa hora: si pasa más de una hora apagado, no sale tarde y queda señalada en Historial. Después de un envío por Buffer que no se confirma al momento, Marketa pregunta una sola vez más, a los 3 minutos.
+
+**Grupos de Facebook.** Meta no permite que otras aplicaciones publiquen solas en grupos. Si el grupo está conectado en Buffer, **Recordar en un grupo** crea allí un aviso: a esa hora llega al celular, con el texto y el archivo listos, y una persona lo publica. Después de conectar el grupo en Buffer, pulse **Probar** en Ajustes.
 
 Buffer también limita las consultas (en el plan gratuito, 1000 al mes por cuenta conectada). Marketa no consulta en segundo plano: leer los **Resultados** gasta 1 consulta por organización, como máximo una vez al día al abrir la página o preparar un plan, y otra si pulsa **Actualizar ahora**; publicar gasta 2 consultas, **Comprobar** 1 y **Probar** 2 o más, según las organizaciones. Ajustes muestra cuántas quedan según la última respuesta.
 

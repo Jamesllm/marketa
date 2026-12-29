@@ -1,9 +1,9 @@
-import { h, enlace, fechaCorta } from './base.js';
+import { h, enlace, fechaCorta, FORMATO } from './base.js';
 
 const NOMBRES = { publicaciones: 'Publicaciones', plan: 'Plan de la semana', eventos: 'Búsqueda de eventos', consultas: 'Consultas', anterior: 'Antes de este registro' };
 const modeloCorto = (m) => m.replace(/^claude-/, '').replace(/-20\d{6}$/, '').replace(/^([a-z]+)-(\d+)-?(\d*)$/, (_, n, a, b) => `${n[0].toUpperCase()}${n.slice(1)} ${a}${b && `.${b}`}`);
 const numero = (n) => new Intl.NumberFormat('es-PE').format(n);
-const dinero = (n) => (n > 0 && n < 0.01 ? 'menos de US$ 0.01' : `US$ ${n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+export const dinero = (n) => (n > 0 && n < 0.01 ? 'menos de US$ 0.01' : `US$ ${n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const svg = (t, a, ...hijos) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); e.append(...hijos); return e; };
 
 /** Una columna por día. Al pasar el cursor, tocar o enfocar se lee el valor de ese día. */
@@ -44,4 +44,38 @@ export function consumoIA({ total: t, dias, usos, modelos = [], anterior }) {
       t.parciales > 0 && ` ${t.parciales === 1 ? 'Una llamada se cortó' : `${t.parciales} llamadas se cortaron`} antes de terminar y su costo real puede ser algo mayor.`,
       t.sinPrecio > 0 && ' Una parte usó un modelo sin tarifa registrada y no suma dinero.'),
     h('p', { className: 'nota' }, previo, previo && ' ', consola));
+}
+
+const PARTES = { investigacion: 'Investigación', textos: 'Textos', verificacion: 'Verificación', imagen: 'Imagen', video: 'Video', otros: 'Sin detalle' };
+/** Lo gastado en una publicación, parte por parte. */
+export const partesDe = (partes) => Object.keys(PARTES).filter((k) => partes[k] > 0).map((k) => [PARTES[k], partes[k]]);
+export const listaPartes = (partes) => h('ul', { className: 'partes' }, partesDe(partes).map(([t, c]) => h('li', {}, h('span', {}, t), h('strong', {}, dinero(c)))));
+
+/** Página Costos: el total del mes y lo que costó cada publicación. */
+export function paginaCostos({ consumo, publicaciones }) {
+  const con = publicaciones.filter((p) => p.costo > 0), media = (f) => { const l = con.filter((p) => p.completa && p.formato === f && p.estado !== 'cancelada' && p.estado !== 'error'); return l.length ? dinero(l.reduce((a, p) => a + p.costo, 0) / l.length) : 'sin datos'; };
+  return h('div', { className: 'costos' },
+    h('section', { className: 'panel' }, consumoIA(consumo)),
+    h('section', {}, h('h2', {}, 'Costo de cada publicación'),
+      h('p', { className: 'meta bajo' }, `Promedio con imagen: ${media('imagen')}. Promedio con video: ${media('video')}. Son estimados con las tarifas públicas de Anthropic. Publicar en las redes no tiene costo de IA.`),
+      con.length ? h('div', { className: 'panel' }, h('table', { className: 'tabla' },
+        h('thead', {}, h('tr', {}, ['Fecha', 'Tema', 'Formato', 'En qué se gastó'].map((t) => h('th', { scope: 'col' }, t)), h('th', { scope: 'col', className: 'num' }, 'Costo'))),
+        h('tbody', {}, con.map((p) => h('tr', {}, h('td', { className: 'fecha' }, p.fecha.split('-').reverse().join('/')), h('td', {}, h('a', { href: `/publicaciones/${p.id}` }, p.tema || 'No se completó')), h('td', { 'data-t': 'Formato' }, FORMATO[p.formato]),
+          h('td', {}, listaPartes(p.partes)), h('td', { className: 'num', 'data-t': 'Costo' }, dinero(p.costo), p.sinPrecio && h('small', { className: 'nota' }, ' o más: parte del uso no tiene tarifa')))))))
+        : h('p', { className: 'motivo' }, 'Aquí aparecerá lo que cuesta cada publicación que prepare la IA.'),
+      publicaciones.length > con.length && h('p', { className: 'nota' }, 'No se muestran las que hizo el equipo sin IA ni las anteriores a este registro.')));
+}
+/** Lo que suele costar preparar una publicación completa. Se actualiza al cambiar el formato. */
+export function notaEstimado(formato, pedir) {
+  const n = h('p', { className: 'nota estimado', role: 'status' });
+  const leer = async () => {
+    const f = formato.value;
+    try {
+      const { estimado: e } = await pedir(f);
+      if (formato.value !== f) return;
+      n.textContent = e ? `Costo aproximado: ${dinero(e.costo)}, ${e.casos === 1 ? 'lo que costó la última' : `el promedio de las últimas ${e.casos}`}${e.mismoFormato ? '' : ' (con otro formato, porque aún no hay de este)'}.` : 'Todavía no hay publicaciones con este modelo para estimar el costo.';
+    } catch { n.textContent = ''; }
+  };
+  formato.addEventListener('change', leer); leer();
+  return n;
 }

@@ -4,8 +4,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 const hilo = new AsyncLocalStorage(), activos = new Map();
 export class Cancelado extends Error { constructor() { super('Lo canceló una persona.'); } }
 
-export function enTrabajo(clave, f) {
-  const t = { clave, control: new AbortController(), busquedas: 0, paginas: 0, tokens: 0 };
+/** `video`: lo que se dibuja es un video, para separar su costo. */
+export function enTrabajo(clave, f, { video = false } = {}) {
+  const t = { clave, video, control: new AbortController(), busquedas: 0, paginas: 0, tokens: 0 };
   activos.set(clave, t);
   t.fin = hilo.run(t, async () => f()).finally(() => { if (activos.get(clave) === t) activos.delete(clave); });
   return t.fin;

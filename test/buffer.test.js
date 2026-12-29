@@ -108,6 +108,15 @@ test('los resultados se leen una vez al día, con una consulta, y sin inventar l
   const h = hechos().filter((x) => x.id.startsWith('BF')).map((x) => x.texto).join('\n'); assert.match(h, /LinkedIn\. Cuenta: 317 vistas, 11 interacciones/); assert.doesNotMatch(h, /^X\./m);
   posts = new Error('caída'); assert.equal((await actualizarFuente('buffer')).ok, false); assert.equal(mediciones().find((x) => x.id === 'buffer').datos.publicaciones.length, 3);
 });
+test('un grupo de Facebook solo recibe un recordatorio, nunca una publicación', async () => {
+  canales.push(canal('facebook', 'g1', { type: 'group' }));
+  await probarBuffer(); envios = [];
+  const { gruposDe, recordarEnGrupo } = await import('../src/buffer.js');
+  assert.equal(destino('facebook'), null); assert.equal(destino('facebook', 'g1'), null); assert.deepEqual(gruposDe('facebook').map((g) => g.id), ['g1']);
+  assert.equal(await recordarEnGrupo('facebook', 'g1', '2030-01-01T15:00:00.000Z', datos), 'Cuenta g1');
+  assert.equal(envios.length, 1); assert.equal(envios[0].schedulingType, 'notification'); assert.equal(envios[0].mode, 'customScheduled'); assert.equal(envios[0].dueAt, '2030-01-01T15:00:00.000Z');
+  await assert.rejects(recordarEnGrupo('facebook', 'otro', '2030-01-01T15:00:00.000Z', datos), { rechazada: true });
+});
 test('al llegar al límite deja de consultar hasta que Buffer lo permita', async () => {
   limite = true; await assert.rejects(publicarEnRed('x', datos), (e) => e.rechazada && /10 min/.test(e.message)); assert.equal(consultas, 1);
   await assert.rejects(publicarEnRed('x', datos), /límite de Buffer/); assert.equal(consultas, 1);

@@ -15,11 +15,11 @@ import { mediciones, actualizarTodo, refrescar, probarFuente } from './analitica
 import { revisarTexto, repetidos } from './reglas.js';
 import { clientesReservados, guiaDeMarca, historialImportado, leerHistorial, guardarDocumento, guardarReservados, rutaLogo, guardarLogo } from './marca.js';
 import { viaDe, cuentasDe, publicarEnRed, probarRed } from './redes.js';
-import { verBuffer, elegirCanal, comprobarEnvio } from './buffer.js';
+import { verBuffer, elegirCanal, comprobarEnvio, gruposDe, recordarEnGrupo } from './buffer.js';
 import { GRUPOS, cred, interno, guardarGrupo, quitarGrupo, describir, acceso as accesoGuardado, esLocal } from './credenciales.js';
 import { verDirectus, elegirDestino } from './directus.js';
-import { carpetaTemporal, colocar, prepararArchivo, puntoPropio, rehacer, PUNTOS_VISUALES } from './visual.js';
-import { costoPublicacion, verConsumo } from './consumo.js';
+import { carpetaTemporal, colocar, letrasVisual, prepararArchivo, puntoPropio, rehacer, PUNTOS_VISUALES } from './visual.js';
+import { costoPublicacion, detalleCosto, estimarPublicacion, estimarVisual, verConsumo, verCostos } from './consumo.js';
 import { enTrabajo, cancelar, avance, hayTrabajos, Cancelado } from './trabajos.js';
 import { VERSION, cambiosLocales, conBoton, estadoActualizacion, pedirActualizacion, versionesNuevas } from './sistema.js';
 import { INVITADOS, PERMISOS, ROLES, cambiarClave, crearSesiones, crearUsuario, entrar, guardarUsuario, hayUsuarios, leerUsuario, listarUsuarios, restablecer, suClave } from './usuarios.js';
@@ -28,7 +28,7 @@ import { iniciarProgramador, proxima } from './programador.js';
 
 const fallo = (status, m) => Object.assign(new Error(m), { status });
 
-export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red(), probar = probarRed, medir = refrescar, publicar = publicarEnRed, comprobar = comprobarEnvio, estaConectada = (r) => !!viaDe(r), opcionesGenerar = {} }) {
+export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red(), probar = probarRed, medir = refrescar, publicar = publicarEnRed, comprobar = comprobarEnvio, recordar = recordarEnGrupo, estaConectada = (r) => !!viaDe(r), opcionesGenerar = {} }) {
   const app = express();
   const vence = 12 * 36e5, sesiones = crearSesiones(vence);
   /** Hay que identificarse: con usuario y contraseña o, mientras no haya usuarios, con la clave de acceso. */
@@ -63,7 +63,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.use(express.static(path.join(RAIZ, 'public')));
   // Cada página tiene su dirección; todas abren la misma aplicación, que muestra la que toca o pide la clave.
   const pagina = (req, res) => res.sendFile(path.join(RAIZ, 'public/index.html'));
-  app.get(/^\/(hoy|plan|consultas|eventos|resultados|historial|marca|ajustes|usuarios|auditoria|publicaciones)(\/\d+)?\/?$/, pagina);
+  app.get(/^\/(hoy|plan|consultas|eventos|resultados|historial|marca|costos|ajustes|usuarios|auditoria|publicaciones)(\/\d+)?\/?$/, pagina);
   app.get('/logo', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(rutaLogo() ?? path.join(RAIZ, 'public/icono.svg')); });
 
   // Los intentos se cuentan por dirección, para que alguien de fuera no deje sin entrar al equipo.
@@ -158,11 +158,11 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   const faltan = (p, x) => p.verificacion.filter((v) => v.resultado !== 'APROBADO' && !v.confirmado && (v.red ? v.red === x.red : !(x.visual && PUNTOS_VISUALES.includes(v.punto)))).length;
   const presentar = (p) => p && {
     id: p.id, fecha: p.fecha, estado: p.estado, paso: p.paso, avance: avance(`p${p.id}`), error: p.error, origen: p.origen, motor: p.motor,
-    tema: p.tema, servicio: p.servicio, tipo: p.tipo, motivo: p.motivo, alt: p.alt, fuentes: p.fuentes, verificacion: p.verificacion, tokens: p.tokens, costo: costoPublicacion(p.id),
+    tema: p.tema, servicio: p.servicio, tipo: p.tipo, motivo: p.motivo, alt: p.alt, fuentes: p.fuentes, verificacion: p.verificacion, tokens: p.tokens, costo: costoPublicacion(p.id), gasto: p.estado === 'generando' ? null : detalleCosto(p.id),
     tieneImagen: !!p.carpeta && p.estado !== 'generando', formato: p.formato, video: p.video, instruccion: p.instruccion, rechazo: p.rechazo,
     redesLibres: p.estado === 'lista' ? admiten(Object.keys(REDES), p.formato).filter((r) => leerAjustes().redes.includes(r) && !p.piezas.some((x) => x.red === r)).map((r) => ({ id: r, nombre: REDES[r].nombre })) : [],
     propuesta: p.propuesta_id ? leerPropuesta(p.propuesta_id) : null, puedeReusar: !!p.investigacion,
-    piezas: p.piezas.map((x) => ({ ...x, nombre: REDES[x.red].nombre, visual: vistaDe(p, x), pendientes: faltan(p, x), abrir: REDES[x.red].abrir ?? `${cred('DIRECTUS_URL') || 'https://directus.com'}/admin`, conectada: estaConectada(x.red), salida: viaDe(x.red), cuentas: cuentasDe(x.red),
+    piezas: p.piezas.map((x) => ({ ...x, nombre: REDES[x.red].nombre, visual: vistaDe(p, x), pendientes: faltan(p, x), abrir: REDES[x.red].abrir ?? `${cred('DIRECTUS_URL') || 'https://directus.com'}/admin`, conectada: estaConectada(x.red), salida: viaDe(x.red), cuentas: cuentasDe(x.red), grupos: gruposDe(x.red).map(({ id, nombre }) => ({ id, nombre })),
       avisos: [...revisarTexto(x.red, x.texto, clientesReservados()), ...(p.estado === 'lista' && ['borrador', 'error'].includes(x.estado) ? copias(p).filter((c) => c.red === x.red).map((c) => ({ nivel: 'aviso', repetido: true, texto: `Repite casi igual el texto de ${REDES[c.de].nombre}. Cada red debe tener su propio tono.` })) : [])], huella: huella(x, p) })),
   };
   const buscar = (id) => leerPublicacion(Number(id)) ?? (() => { throw fallo(404, 'No existe esa publicación.'); })();
@@ -190,7 +190,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     await exigirIA();
     const { fecha } = ahoraLima(); // una propuesta se puede preparar antes, pero conserva su día
     const id = reservar({ fecha: propuesta?.fecha > fecha ? propuesta.fecha : fecha, origen, motor, formato: formato ?? propuesta?.formato, propuesta: propuesta?.id });
-    enTrabajo(`p${id}`, () => generar(id, { motor, indicacion, ...opcionesGenerar }));
+    enTrabajo(`p${id}`, () => generar(id, { motor, indicacion, ...opcionesGenerar }), { video: (formato ?? propuesta?.formato) === 'video' });
     return id;
   };
   const lanzarPlan = async (origen, { indicacion, siguiente } = {}) => {
@@ -224,7 +224,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   });
   app.get('/api/publicaciones', (req, res) => {
     const l = db.prepare('SELECT id, fecha, estado, tema, servicio, error, formato FROM publicaciones ORDER BY fecha DESC, id DESC LIMIT 200').all();
-    const q = db.prepare('SELECT red, estado FROM piezas WHERE publicacion_id = ?');
+    const q = db.prepare('SELECT red, estado, programada FROM piezas WHERE publicacion_id = ?');
     res.json(l.map((p) => ({ ...p, piezas: q.all(p.id).map((x) => ({ ...x, nombre: REDES[x.red].nombre })) })));
   });
   app.get('/api/publicaciones/:id', (req, res) => res.json(presentar(buscar(req.params.id))));
@@ -248,6 +248,12 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   });
 
   const Formato = z.enum(['imagen', 'video']);
+  const abierta = (x) => ['borrador', 'error'].includes(x.estado);
+  /** Lo aprobado para salir solo no se cambia sin quitar antes esa aprobación. */
+  const sinProgramar = (l) => {
+    const x = l.filter((y) => y.estado === 'programada').map((y) => REDES[y.red].nombre);
+    if (x.length) throw fallo(409, `Está programada en ${x.join(', ')}. Quite primero la programación.`);
+  };
   const exigirFormato = (p, formato) => {
     const no = p.piezas.filter((x) => !admiten([x.red], formato).length).map((x) => REDES[x.red].nombre);
     if (no.length) throw fallo(409, `${no.join(' y ')} solo admite videos. Quite esa red o use un video.`);
@@ -261,18 +267,19 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     await exigirIA();
     const p = buscar(req.params.id);
     if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    sinProgramar(p.piezas);
     if (p.piezas.some((x) => ['publicada', 'publicando', 'incierta'].includes(x.estado))) throw fallo(409, 'Ya salió, o pudo salir, en alguna red.');
     const id = reservarVersion(p, { motor, ...d });
-    enTrabajo(`p${id}`, () => generar(id, { motor, investigar: d.investigar || !p.investigacion, ...opcionesGenerar }));
+    enTrabajo(`p${id}`, () => generar(id, { motor, investigar: d.investigar || !p.investigacion, ...opcionesGenerar }), { video: d.formato === 'video' });
     res.status(202).json({ id });
   });
   // --- Imagen o video de cada red: hacer otro con la IA o subir el propio ---
-  const abierta = (x) => ['borrador', 'error'].includes(x.estado);
   /** Las redes que reciben el cambio: la elegida y, si se pide, las demás que aún no salen. Lo publicado no se toca. */
   const destinos = (id, red, formato, todas) => {
     const p = buscar(id), x = p.piezas.find((y) => y.red === red);
     if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
     if (!x) throw fallo(404, 'Esa red ya no está en esta publicación.');
+    sinProgramar([x]);
     if (!abierta(x)) throw fallo(409, `Ya salió, o pudo salir, en ${REDES[red].nombre}.`);
     if (formato && !formatosDe(red).includes(formato)) throw fallo(409, red === 'directus' ? 'El artículo de la web solo lleva imagen.' : `${REDES[red].nombre} solo admite videos.`);
     return { p, redes: [red, ...(todas ? p.piezas.filter((y) => y.red !== red && abierta(y) && (!formato || formatosDe(y.red).includes(formato))).map((y) => y.red) : [])] };
@@ -305,7 +312,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
             else { fs.mkdirSync(en(otra)); avisos[otra] = await renderizar(hecho.contenido, en(otra), medidaDe(otra)); }
           }
           return hecho;
-        });
+        }, { video: d.formato === 'video' });
       } catch (e) {
         if (e instanceof Cancelado) throw fallo(409, 'Se canceló. La publicación queda como estaba.');
         console.error(`[visual ${p.id}]`, e.message); throw fallo(502, explicar(e));
@@ -357,6 +364,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     const { motivo } = z.object({ motivo: z.string().trim().max(500).default('') }).parse(req.body);
     const p = buscar(req.params.id);
     if (p.estado !== 'lista') throw fallo(409, 'Solo se rechaza una publicación lista.');
+    sinProgramar(p.piezas);
     if (p.piezas.some((x) => ['publicada', 'publicando', 'incierta'].includes(x.estado))) throw fallo(409, 'No se puede rechazar: ya salió, o pudo salir, en alguna red.');
     actualizar(p.id, { estado: 'descartada', rechazo: motivo });
     res.json({ ok: true });
@@ -364,7 +372,8 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.put('/api/piezas/:id', async (req, res) => {
     const { texto } = z.object({ texto: z.string().trim().min(1, 'El texto está vacío.').max(3000, 'El texto supera los 3000 caracteres.') }).parse(req.body);
     const { x, p } = buscarPieza(req.params.id);
-    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Este texto ya no se puede editar.');
+    sinProgramar([x]);
+    if (!abierta(x)) throw fallo(409, 'Este texto ya no se puede editar.');
     if (texto !== x.texto) db.prepare('UPDATE piezas SET texto = ?, editada = 1 WHERE id = ?').run(texto, x.id);
     await exportar(p.id);
     res.json(presentar(leerPublicacion(p.id)));
@@ -383,7 +392,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     if (ahora.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
     guardar(ahora, texto);
     const punto = `Texto de ${REDES[red].nombre} escrito aparte por la IA`;
-    actualizar(p.id, { verificacion: [...ahora.verificacion.filter((v) => v.punto !== punto), { punto, resultado: 'POR CONFIRMAR', confirmado: false,
+    actualizar(p.id, { verificacion: [...ahora.verificacion.filter((v) => v.punto !== punto), { punto, red, resultado: 'POR CONFIRMAR', confirmado: false,
       sustento: 'Usa los datos de los textos ya verificados, pero se escribió después de la verificación. Compare fechas, cifras, nombres y condiciones con los demás.' }] });
     await exportar(p.id);
     return presentar(leerPublicacion(p.id));
@@ -399,7 +408,8 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   });
   app.post('/api/piezas/:id/reescribir', async (req, res) => {
     const { x, p } = buscarPieza(req.params.id);
-    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Este texto ya no se puede cambiar.');
+    sinProgramar([x]);
+    if (!abierta(x)) throw fallo(409, 'Este texto ya no se puede cambiar.');
     res.json(await adaptar(p, x.red, (q, texto) => {
       const t = db.prepare(`UPDATE piezas SET texto = ?, editada = 0 WHERE id = ? AND texto = ? AND estado IN ('borrador','error')`).run(texto, x.id, x.texto);
       if (!t.changes) throw fallo(409, 'El texto cambió mientras la IA escribía. Se conserva el suyo.');
@@ -407,7 +417,8 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   });
   app.delete('/api/piezas/:id', (req, res) => {
     const { x, p } = buscarPieza(req.params.id);
-    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Ya salió, o pudo salir, en esa red.');
+    sinProgramar([x]);
+    if (!abierta(x)) throw fallo(409, 'Ya salió, o pudo salir, en esa red.');
     if (p.piezas.length === 1) throw fallo(409, 'Es la única red. Si no la quiere, rechace la publicación.');
     db.prepare('DELETE FROM piezas WHERE id = ?').run(x.id);
     res.json(presentar(leerPublicacion(p.id)));
@@ -416,59 +427,155 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     const { confirmado } = z.object({ confirmado: z.boolean() }).parse(req.body);
     const p = buscar(req.params.id), v = p.verificacion[Number(req.params.n)];
     if (!v || p.estado !== 'lista') throw fallo(404, 'No existe ese punto.');
+    if (!confirmado) sinProgramar(p.piezas.filter((x) => !v.red || v.red === x.red));
     v.confirmado = confirmado;
     actualizar(p.id, { verificacion: p.verificacion });
     await exportar(p.id);
     res.json(presentar(leerPublicacion(p.id)));
   });
 
-  // Única puerta hacia las redes. Exige la huella exacta de lo que la persona vio al confirmar.
+  /** Por qué una pieza no puede salir tal como está; null si puede. `vista`: huella de lo que la persona aprobó. */
+  const impedimento = (p, x, { vista, canal, manual }) => {
+    if (vista !== huella(x, p)) return 'El contenido cambió desde que lo revisó. Vuelva a revisarlo.';
+    const pend = faltan(p, x);
+    if (pend) return pend === 1 ? 'Falta confirmar 1 punto de la verificación.' : `Faltan confirmar ${pend} puntos de la verificación.`;
+    const bloqueo = revisarTexto(x.red, x.texto, clientesReservados()).find((a) => a.nivel === 'bloquea');
+    if (bloqueo) return bloqueo.texto;
+    if (manual) return null;
+    if (canal && viaDe(x.red, canal)?.canal !== canal) return 'La cuenta que eligió ya no está disponible. Revísela en Ajustes.';
+    return canal || estaConectada(x.red) ? null : `${REDES[x.red].nombre} no está conectada.`;
+  };
+  const cerrar = (x, estado, via, enlace, error) => db.prepare(`UPDATE piezas SET estado = ?, via = ?, enlace = ?, error = ?, publicada_en = CASE WHEN ? = 'publicada' THEN datetime('now') END WHERE id = ?`)
+    .run(estado, via, enlace, error, estado, x.id);
+  const contenidoDe = (p, x) => { const v = visualDe(p, x); return { texto: x.texto, alt: v.alt, carpeta: v.carpeta, imagen: v.imagen, formato: v.formato, titulo: p.tema, resumen: v.contenido?.bajada ?? p.imagen?.bajada, fecha: p.fecha }; };
+  /** Envía una pieza que ya se tomó (estado 'publicando') y anota cómo terminó. */
+  const enviarPieza = async (p, x, canal) => {
+    try { cerrar(x, 'publicada', 'red', await publicar(x.red, { ...contenidoDe(p, x), canal }), null); } catch (e) {
+      console.error(`[${x.red}]`, e.message);
+      if (e.rechazada) return void cerrar(x, 'error', 'red', null, `${REDES[x.red].nombre} no lo publicó: ${e.message}`);
+      cerrar(x, 'incierta', 'red', null, e.envio ? e.message : `No se sabe si llegó a publicarse: ${e.message}`);
+      if (e.envio) db.prepare('UPDATE piezas SET envio = ? WHERE id = ?').run(e.envio, x.id);
+    }
+  };
+
+  // Hacia las redes solo sale lo que una persona aprobó: con la huella exacta de lo que vio, ahora o a la hora que eligió.
   app.post('/api/piezas/:id/publicar', async (req, res) => {
     const d = z.object({ huella: z.string(), modo: z.enum(['red', 'manual']), canal: z.string().max(100).optional() }).parse(req.body);
     const { x, p } = buscarPieza(req.params.id);
-    if (!['borrador', 'error'].includes(x.estado)) throw fallo(409, 'Esta pieza ya se publicó o se está publicando.');
-    if (d.huella !== huella(x, p)) throw fallo(409, 'El contenido cambió desde que lo revisó. Vuelva a revisarlo.');
-    const pend = faltan(p, x);
-    if (pend) throw fallo(409, `Faltan confirmar ${pend} puntos de la verificación.`);
-    const bloqueo = revisarTexto(x.red, x.texto, clientesReservados()).find((a) => a.nivel === 'bloquea');
-    if (bloqueo) throw fallo(409, bloqueo.texto);
-    const cerrar = (estado, via, enlace, error) => db.prepare(`UPDATE piezas SET estado = ?, via = ?, enlace = ?, error = ?, publicada_en = CASE WHEN ? = 'publicada' THEN datetime('now') END WHERE id = ?`)
-      .run(estado, via, enlace, error, estado, x.id);
-
-    if (d.modo === 'manual') cerrar('publicada', 'manual', null, null);
+    sinProgramar([x]);
+    if (!abierta(x)) throw fallo(409, 'Esta pieza ya se publicó o se está publicando.');
+    const no = impedimento(p, x, { vista: d.huella, canal: d.canal, manual: d.modo === 'manual' });
+    if (no) throw fallo(409, no);
+    if (d.modo === 'manual') cerrar(x, 'publicada', 'manual', null, null);
     else {
-      if (d.canal && viaDe(x.red, d.canal)?.canal !== d.canal) throw fallo(409, 'La cuenta que eligió ya no está disponible. Revísela en Ajustes.');
-      if (!d.canal && !estaConectada(x.red)) throw fallo(409, `${REDES[x.red].nombre} no está conectada.`);
       // Toma exclusiva: dos clics o dos pestañas no publican dos veces.
       const t = db.prepare(`UPDATE piezas SET estado = 'publicando', error = NULL, envio = NULL WHERE id = ? AND estado IN ('borrador','error')`).run(x.id);
       if (!t.changes) throw fallo(409, 'Esta pieza ya se está publicando.');
-      const v = visualDe(p, x);
-      try {
-        cerrar('publicada', 'red', await publicar(x.red, { texto: x.texto, alt: v.alt, carpeta: v.carpeta, imagen: v.imagen, formato: v.formato, titulo: p.tema, resumen: v.contenido?.bajada ?? p.imagen?.bajada, fecha: p.fecha, canal: d.canal }), null);
-      } catch (e) {
-        console.error(`[${x.red}]`, e.message);
-        if (e.rechazada) cerrar('error', 'red', null, `${REDES[x.red].nombre} no lo publicó: ${e.message}`);
-        else {
-          cerrar('incierta', 'red', null, e.envio ? e.message : `No se sabe si llegó a publicarse: ${e.message}`);
-          if (e.envio) db.prepare('UPDATE piezas SET envio = ? WHERE id = ?').run(e.envio, x.id);
-        }
-      }
+      await enviarPieza(p, x, d.canal);
     }
     res.json(presentar(leerPublicacion(p.id)));
   });
-  // Pregunta una vez a Buffer cómo terminó un envío. Lo pide la persona; nunca se repite solo.
-  const comprobada = new Map();
+
+  // --- Salidas programadas: la persona aprueba antes y Marketa publica a esa hora ---
+  const Momento = { fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha no es válida.'), hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'La hora no es válida.') };
+  const DIAS_MAX = 60, TARDE_MIN = 60;
+  /** Fecha y hora de Perú en UTC. */
+  const momentoDe = ({ fecha, hora }) => {
+    const t = Date.parse(`${fecha}T${hora}:00-05:00`);
+    if (Number.isNaN(t)) throw fallo(400, 'La fecha no es válida.');
+    if (t <= Date.now()) throw fallo(400, 'Esa hora ya pasó. Elija una posterior.');
+    if (t > Date.now() + DIAS_MAX * 864e5) throw fallo(400, `Se puede programar hasta con ${DIAS_MAX} días de anticipación.`);
+    return new Date(t).toISOString();
+  };
+  app.post('/api/publicaciones/:id/programar', (req, res) => {
+    const d = z.object({ ...Momento, piezas: z.array(z.object({ id: z.number().int(), huella: z.string(), canal: z.string().max(100).optional() })).min(1, 'Elija al menos una red.') }).parse(req.body);
+    const p = buscar(req.params.id), cuando = momentoDe(d);
+    if (p.estado !== 'lista') throw fallo(409, 'Esta publicación ya no está vigente.');
+    const l = d.piezas.map((y) => {
+      const x = p.piezas.find((z2) => z2.id === y.id);
+      if (!x) throw fallo(404, 'Esa red ya no está en esta publicación.');
+      const no = abierta(x) ? impedimento(p, x, { vista: y.huella, canal: y.canal }) : 'Ya está programada, o ya salió.';
+      if (no) throw fallo(409, `${REDES[x.red].nombre}: ${no}`);
+      return y;
+    });
+    // Se guarda la cuenta de ese momento: si después cambia la de Ajustes, sale por donde se aprobó.
+    const q = db.prepare(`UPDATE piezas SET estado = 'programada', programada = ?, aprobada = ?, aprobo = ?, canal = ?, error = NULL, envio = NULL WHERE id = ? AND estado IN ('borrador','error')`);
+    for (const y of l) q.run(cuando, y.huella, req.yo.nombre || req.yo.usuario, y.canal ?? viaDe(p.piezas.find((x) => x.id === y.id).red)?.canal ?? null, y.id);
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  app.post('/api/piezas/:id/desprogramar', (req, res) => {
+    const { x, p } = buscarPieza(req.params.id);
+    if (!db.prepare(`UPDATE piezas SET estado = 'borrador', programada = NULL, aprobada = NULL, aprobo = NULL, canal = NULL WHERE id = ? AND estado = 'programada'`).run(x.id).changes) throw fallo(409, 'Ya no está programada: puede estar saliendo ahora.');
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+  /** Pide a Buffer un aviso en el celular para publicar a mano en un grupo. No cambia el estado de la pieza. */
+  app.post('/api/piezas/:id/recordar', async (req, res) => {
+    const d = z.object({ ...Momento, huella: z.string(), canal: z.string().max(100) }).parse(req.body), { x, p } = buscarPieza(req.params.id), cuando = momentoDe(d);
+    const no = impedimento(p, x, { vista: d.huella, manual: true });
+    if (no) throw fallo(409, no);
+    if (x.recordatorios.some((r) => r.canal === d.canal && r.cuando === cuando)) throw fallo(409, 'Ese recordatorio ya está pedido.');
+    let nombre;
+    try { nombre = await recordar(x.red, d.canal, cuando, contenidoDe(p, x)); } catch (e) {
+      throw fallo(502, e.rechazada ? `Buffer no creó el recordatorio: ${e.message}` : `No se sabe si Buffer creó el recordatorio. Revíselo en Buffer antes de pedirlo otra vez. ${e.message}`);
+    }
+    const ahora = JSON.parse(db.prepare('SELECT recordatorios r FROM piezas WHERE id = ?').get(x.id).r);
+    db.prepare('UPDATE piezas SET recordatorios = ? WHERE id = ?').run(JSON.stringify([...ahora, { canal: d.canal, nombre, cuando }]), x.id);
+    res.json(presentar(leerPublicacion(p.id)));
+  });
+
+  // Pregunta una vez a Buffer cómo terminó un envío. Lo pide la persona o, si salió sola, una única vez a los 3 minutos.
+  const comprobada = new Map(), porComprobar = new Map();
+  const comprobarPieza = async (x) => {
+    comprobada.set(x.id, Date.now());
+    const cierre = db.prepare(`UPDATE piezas SET estado = ?, enlace = ?, error = ?, publicada_en = CASE WHEN ?1 = 'publicada' THEN datetime('now') END WHERE id = ? AND estado = 'incierta'`);
+    try { cierre.run('publicada', await comprobar(x.envio), null, x.id); } catch (e) {
+      if (e.fallida) cierre.run('error', null, `${REDES[x.red].nombre} no lo publicó: ${e.message}`, x.id);
+      else if (!e.envio) throw fallo(502, `No se pudo comprobar: ${e.message}`);
+    }
+  };
   app.post('/api/piezas/:id/comprobar', async (req, res) => {
     const { x, p } = buscarPieza(req.params.id);
     if (x.estado !== 'incierta' || !x.envio) throw fallo(409, 'Esta pieza no tiene un envío por comprobar.');
     if (Date.now() - (comprobada.get(x.id) ?? 0) < 30000) throw fallo(429, 'La acaba de comprobar. Espere medio minuto para no gastar consultas de Buffer.');
-    comprobada.set(x.id, Date.now());
-    const cerrar = db.prepare(`UPDATE piezas SET estado = ?, enlace = ?, error = ?, publicada_en = CASE WHEN ?1 = 'publicada' THEN datetime('now') END WHERE id = ? AND estado = 'incierta'`);
-    try { cerrar.run('publicada', await comprobar(x.envio), null, x.id); } catch (e) {
-      if (e.fallida) cerrar.run('error', null, `${REDES[x.red].nombre} no lo publicó: ${e.message}`, x.id);
-      else if (!e.envio) throw fallo(502, `No se pudo comprobar: ${e.message}`);
-    }
+    porComprobar.delete(x.id);
+    await comprobarPieza(x);
     res.json(presentar(leerPublicacion(p.id)));
+  });
+  app.locals.tareas.programadas = async (ahora = new Date()) => {
+    for (const [id, en] of porComprobar) if (ahora >= en) {
+      porComprobar.delete(id);
+      const x = db.prepare(`SELECT * FROM piezas WHERE id = ? AND estado = 'incierta'`).get(id);
+      if (x?.envio) await comprobarPieza(x).catch((e) => console.error(`[${x.red}]`, e.message));
+    }
+    for (const { id, programada, publicacion_id } of db.prepare(`SELECT id, programada, publicacion_id FROM piezas WHERE estado = 'programada' AND programada <= ? ORDER BY programada, id`).all(ahora.toISOString())) {
+      // Toma exclusiva: si alguien la quitó o la cambió hace un instante, no sale.
+      if (!db.prepare(`UPDATE piezas SET estado = 'publicando' WHERE id = ? AND estado = 'programada' AND programada = ?`).run(id, programada).changes) continue;
+      const p = leerPublicacion(publicacion_id), x = p.piezas.find((y) => y.id === id);
+      let no;
+      try {
+        no = p.estado !== 'lista' ? 'La publicación ya no está vigente.'
+          : ahora - new Date(programada) > TARDE_MIN * 6e4 ? 'El servidor estuvo apagado a esa hora. Prográmela de nuevo o publíquela ahora.'
+          : impedimento(p, x, { vista: x.aprobada, canal: x.canal ?? undefined });
+      } catch (e) { no = `No se pudo leer su imagen o video. ${e.message}`; }
+      if (no) cerrar(x, 'error', 'red', null, `No salió a la hora programada. ${no}`);
+      else await enviarPieza(p, x, x.canal ?? undefined);
+      const y = db.prepare('SELECT estado, envio, error FROM piezas WHERE id = ?').get(id);
+      if (y.estado === 'incierta' && y.envio) porComprobar.set(id, new Date(Date.now() + 3 * 6e4));
+      anotar(SOLA, { tipo: 'publicacion', accion: y.estado === 'publicada' ? 'Publicó a la hora programada' : y.estado === 'incierta' ? 'Envió a la hora programada, falta confirmar' : 'No pudo publicar a la hora programada',
+        detalle: [REDES[x.red].nombre, p.tema, `aprobada por ${x.aprobo}`, y.error].filter(Boolean).join(' · ') });
+    }
+  };
+
+  // --- Costos ---
+  app.get('/api/costos', (req, res) => {
+    if (!req.yo.permisos.some((x) => ['ajustes', 'admin'].includes(x))) throw fallo(403, 'Su usuario no tiene permiso para ver los costos.');
+    res.json(verCostos());
+  });
+  app.get('/api/estimacion', (req, res) => res.json({ estimado: estimarPublicacion(Formato.parse(req.query.formato), motor.nombre) }));
+  app.get('/api/publicaciones/:id/estimacion', (req, res) => {
+    const d = z.object({ red: Red, formato: Formato, instruccion: z.string().max(1000).default('') }).parse(req.query), p = buscar(req.params.id);
+    if (!p.piezas.some((x) => x.red === d.red)) throw fallo(404, 'Esa red ya no está en esta publicación.');
+    res.json({ estimado: estimarVisual(d.formato, motor.nombre, letrasVisual(p, d)) });
   });
   app.post('/api/piezas/:id/resolver', (req, res) => {
     const { publicada } = z.object({ publicada: z.boolean() }).parse(req.body);

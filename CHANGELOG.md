@@ -2,6 +2,19 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.3.0 — 2026-12-28
+
+### Nuevo
+- Aprobar y programar: usted revisa la publicación una vez, elige día y hora, y Marketa la publica sola en las redes que marque. Sale exactamente lo aprobado; hasta entonces puede quitar la programación
+- Costos: lo que costó cada publicación, separado en investigación, textos, verificación, imagen y video
+- Generar video desde cualquier publicación, con el costo estimado antes de pedirlo. También se estima antes de preparar una publicación completa
+- Grupos de Facebook: si el grupo está conectado en Buffer, puede pedir un recordatorio en el celular para publicarlo a mano. Meta no permite que otras aplicaciones publiquen solas en grupos
+
+### Cambios
+- Si el servidor estuvo apagado más de una hora después de la hora elegida, la publicación no sale tarde: queda señalada para que usted decida
+- Los respaldos llevan las publicaciones sin programar, para que una copia restaurada no las publique otra vez
+- El texto que la IA escribe aparte para una red solo se confirma para esa red
+
 ## 1.2.0 — 2026-12-23
 
 ### Nuevo

@@ -17,7 +17,7 @@ export function h(tag, props = {}, ...hijos) {
 export const sesion = { yo: null };
 export const puede = (...l) => l.some((p) => sesion.yo?.permisos.includes(p));
 /** Cada página tiene su dirección: /plan, /eventos, /publicaciones/12. */
-export const PAGINAS = { hoy: 'Hoy', plan: 'Plan', consultas: 'Consultas', eventos: 'Eventos', resultados: 'Resultados', historial: 'Historial', marca: 'Marca', ajustes: 'Ajustes', usuarios: 'Usuarios', auditoria: 'Auditoría', publicaciones: 'Historial' };
+export const PAGINAS = { hoy: 'Hoy', plan: 'Plan', consultas: 'Consultas', eventos: 'Eventos', resultados: 'Resultados', historial: 'Historial', costos: 'Costos', marca: 'Marca', ajustes: 'Ajustes', usuarios: 'Usuarios', auditoria: 'Auditoría', publicaciones: 'Historial' };
 export const ruta = () => location.pathname.replace(/^\/|\/$/g, '') || 'hoy';
 export function navegar(a) {
   if (a === location.pathname) return;
@@ -47,7 +47,7 @@ export async function api(ruta, metodo = 'GET', cuerpo) {
 }
 export const giro = () => h('span', { className: 'giro', 'aria-hidden': 'true' });
 const HACIENDO = { Guardar: 'Guardando', Buscar: 'Buscando', Generar: 'Iniciando', Preparar: 'Iniciando', Probar: 'Probando', Comprobar: 'Comprobando', Cancelar: 'Cancelando', Quitar: 'Quitando', Copiar: 'Copiando', Consultar: 'Enviando', Cambiar: 'Guardando', Cerrar: 'Cerrando', Actualizar: 'Actualizando', Cargar: 'Cargando',
-  Eliminar: 'Eliminando', Subir: 'Subiendo', Crear: 'Creando', Rechazar: 'Rechazando', Recuperar: 'Recuperando', Continuar: 'Guardando', Reescribir: 'Escribiendo', Escribir: 'Escribiendo', Ingresar: 'Ingresando', 'Sí,': 'Publicando' };
+  Eliminar: 'Eliminando', Subir: 'Subiendo', Crear: 'Creando', Rechazar: 'Rechazando', Recuperar: 'Recuperando', Continuar: 'Guardando', Reescribir: 'Escribiendo', Escribir: 'Escribiendo', Ingresar: 'Ingresando', 'Sí,': 'Publicando', Aprobar: 'Programando' };
 /** Barra superior: alguna acción sigue en marcha, aunque se haya iniciado desde una lista o un archivo. */
 let enMarcha = 0;
 export async function conBarra(f) {

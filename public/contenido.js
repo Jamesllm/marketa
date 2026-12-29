@@ -1,4 +1,5 @@
 import { h, api, intentar, avisar, abrirDialogo, dialogo, cancelar, giro, botonCancelar, enBase64, selectorFormato, navegar } from './base.js';
+import { dinero } from './consumo.js';
 import { icono } from './iconos.js';
 import { marcaRed } from './marcas.js';
 
@@ -31,11 +32,21 @@ function enLasDemas(pub, pieza, cada) {
 }
 
 /** Otra imagen u otro video con la IA, para la red elegida. Los textos no cambian y no se investiga de nuevo. */
-export function dialogoOtroVisual(pub, pieza, alListo) {
-  const { formatos, medida } = pieza.visual, formato = selectorFormato(pieza.visual.formato, formatos), que = h('textarea', { rows: 4, maxLength: 1000, placeholder: 'Por ejemplo: titular más corto y use la foto del tablero' });
+export function dialogoOtroVisual(pub, pieza, alListo, inicial = pieza.visual.formato) {
+  const { formatos, medida } = pieza.visual, formato = selectorFormato(inicial, formatos), que = h('textarea', { rows: 4, maxLength: 1000, placeholder: 'Por ejemplo: titular más corto y use la foto del tablero' });
   const demas = enLasDemas(pub, pieza, ', cada una con su medida'), nota = h('small', { className: 'nota' });
   const decir = () => { nota.textContent = formato.value === 'video' ? 'Sale en 1080 x 1920, vertical y sin sonido.' : `Sale en ${medida}, la medida para ${pieza.red === 'directus' ? 'el artículo de su web' : pieza.nombre}.`; };
-  formato.addEventListener('change', decir); decir();
+  // El costo se ve antes de pedirlo. Es un cálculo del servidor: no usa la IA.
+  const costo = h('p', { className: 'costo-previo', role: 'status' }, 'Calculando el costo…'), boton = h('button', { className: 'principal' }, 'Generar');
+  const estimar = async () => {
+    const f = formato.value, que_ = f === 'video' ? 'video' : 'imagen';
+    boton.textContent = `Generar ${que_}`; costo.textContent = 'Calculando el costo…';
+    let e = null;
+    try { e = (await api(`publicaciones/${pub.id}/estimacion?${new URLSearchParams({ red: pieza.red, formato: f })}`)).estimado; } catch { /* se dice abajo */ }
+    if (formato.value !== f) return;
+    costo.replaceChildren(...(e ? [h('strong', {}, `Costo estimado: ${dinero(e.costo)}`), h('span', {}, `Si la IA tiene que corregir, hasta ${dinero(e.maximo)}.`)] : ['No se pudo estimar el costo con el modelo actual.']));
+  };
+  formato.addEventListener('change', () => { decir(); estimar(); }); decir(); estimar();
   const hacer = intentar(async () => {
     const d = { red: pieza.red, formato: formato.value, instruccion: que.value, todas: demas.leer() }, video = d.formato === 'video';
     const curso = h('div', { className: 'formulario' }, h('p', { className: 'escribiendo', role: 'status' }, giro(), video ? 'Preparando el video. Suele tardar de 1 a 2 minutos.' : 'Preparando la imagen. Suele tardar menos de un minuto.'), h('div', { className: 'acciones' }, botonCancelar(`v${pub.id}`, async () => {})));
@@ -45,8 +56,8 @@ export function dialogoOtroVisual(pub, pieza, alListo) {
   });
   abrirDialogo(`Generar para ${pieza.nombre}`, h('form', { className: 'formulario', onsubmit: (ev) => { ev.preventDefault(); if (dialogo.open) dialogo.close(); hacer(); } },
     h('div', { className: 'campo' }, h('label', { className: 'campo' }, h('span', {}, 'Qué generar'), formato), nota), campo('Instrucciones (opcional)', que, 'Sin instrucciones, la IA propone una alternativa distinta.'), demas.nodo,
-    h('p', { className: 'nota' }, 'Usa los datos de los textos ya revisados y no investiga de nuevo, así que gasta poco. La IA elige la plantilla, los textos y una de las fotos de DRAGO; no dibuja ni crea fotos. Para usar otra foto, suba su propio archivo.'),
-    h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Generar'), cancelar())));
+    h('p', { className: 'nota' }, 'Usa los datos de los textos ya revisados y no investiga de nuevo. La IA elige la plantilla, los textos y una de las fotos de DRAGO; no dibuja ni crea fotos ni filma escenas. Para usar otra foto u otro video, suba su propio archivo.'), costo,
+    h('div', { className: 'acciones' }, boton, cancelar())));
 }
 
 /** Cambia la imagen o el video de la red elegida por un archivo del equipo. No usa IA. */

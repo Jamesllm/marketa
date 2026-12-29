@@ -47,10 +47,12 @@ async function consultar(g, query, variables = {}) {
   return j.data;
 }
 
+const SOLO_RECUERDA = 'Meta no deja publicar solo en grupos. Buffer puede recordárselo en su celular.';
 const problema = (c) => {
   if (c.isDisconnected) return 'Buffer perdió el acceso: vuelva a conectarla allí.';
   if (c.isLocked) return 'Está bloqueada por el límite de su plan de Buffer.';
-  if ((c.service === 'instagram' && c.type === 'profile') || c.type === 'group') return 'Buffer no publica solo en este tipo de cuenta.';
+  if ((c.service === 'instagram' && c.type === 'profile') ) return 'Buffer no publica solo en este tipo de cuenta.';
+  if (c.type === 'group') return SOLO_RECUERDA;
   return null;
 };
 
@@ -76,6 +78,8 @@ export function destino(red, id) {
   if (elegido) return l.find((c) => c.id === elegido) ?? null;
   return l.length === 1 && !(['linkedin', 'facebook'].includes(red) && l[0].tipo === 'profile') ? l[0] : null;
 }
+/** Grupos donde Buffer solo puede enviar un recordatorio al celular. */
+export const gruposDe = (red) => activas().flatMap((g) => (guardados(g, 'CANALES') ?? []).filter((c) => c.red === red && c.tipo === 'group' && c.problema === SOLO_RECUERDA).map((c) => ({ ...c, cuenta: g })));
 const NOMBRES = { buffer: 'Buffer', buffer2: 'Buffer 2' };
 /** Todas las cuentas donde podría salir una red, de las dos cuentas de Buffer. */
 export const opcionesDe = (red) => canalesDe(red).map((c) => ({ id: c.id, nombre: c.nombre, detalle: c.detalle, buffer: NOMBRES[c.cuenta] }));
@@ -161,21 +165,32 @@ export async function comprobarEnvio(envio) {
   return resultado(g, { ...post, id });
 }
 
+const CREAR = `mutation P($i: CreatePostInput!) { createPost(input: $i) { __typename ... on PostActionSuccess { post { id status externalLink error { message } } } ... on MutationError { message } } }`;
+async function crear(c, red, { texto, alt, carpeta, imagen, formato, titulo }, salida) {
+  const video = formato === 'video', archivo = video ? path.join(carpeta, 'video.mp4') : imagen ?? path.join(carpeta, 'imagen.png');
+  const { id, llave } = await previo(subir(c.cuenta, archivo, path.basename(archivo), c.org));
+  const { createPost: r } = await consultar(c.cuenta, CREAR,
+    { i: { channelId: c.id, text: texto, ...salida, metadata: opciones(red, { video, titulo }), assets: [video ? { video: { id } } : { image: { id, metadata: { altText: alt } } }] } });
+  if (r?.post) return r.post;
+  subidos.delete(llave); // por si el archivo ya no existe en Buffer
+  throw ['UnexpectedError', 'RestProxyError'].includes(r?.__typename) || !r ? new Error(r?.message ?? 'Buffer no respondió con claridad.') : new Rechazo(r.message);
+}
+/** A esa hora Buffer avisa en el celular con el texto y el archivo listos; una persona lo publica en el grupo. */
+export async function recordarEnGrupo(red, canal, cuando, d) {
+  const c = gruposDe(red).find((x) => x.id === canal);
+  if (!c) throw new Rechazo('Ese grupo ya no está disponible en Buffer. Revíselo en Ajustes.');
+  await crear(c, red, d, { schedulingType: 'notification', mode: 'customScheduled', dueAt: cuando });
+  return c.nombre;
+}
+
 /** Publica en el momento. Gasta dos consultas: el envío y una comprobación. */
-export async function publicarConBuffer(red, { texto, alt, carpeta, imagen, formato, titulo, canal }) {
-  const video = formato === 'video', c = destino(red, canal), g = c?.cuenta;
+export async function publicarConBuffer(red, { canal, ...d }) {
+  const c = destino(red, canal), g = c?.cuenta;
   if (!c) throw new Rechazo('La cuenta no está disponible en Buffer. Revísela en Ajustes.');
-  const archivo = video ? path.join(carpeta, 'video.mp4') : imagen ?? path.join(carpeta, 'imagen.png');
-  const { id, llave } = await previo(subir(g, archivo, path.basename(archivo), c.org));
-  const { createPost: r } = await consultar(g, `mutation P($i: CreatePostInput!) { createPost(input: $i) { __typename ... on PostActionSuccess { post { id status externalLink error { message } } } ... on MutationError { message } } }`,
-    { i: { channelId: c.id, text: texto, mode: 'shareNow', schedulingType: 'automatic', metadata: opciones(red, { video, titulo }), assets: [video ? { video: { id } } : { image: { id, metadata: { altText: alt } } }] } });
-  if (!r?.post) {
-    subidos.delete(llave); // por si el archivo ya no existe en Buffer
-    throw ['UnexpectedError', 'RestProxyError'].includes(r?.__typename) || !r ? new Error(r?.message ?? 'Buffer no respondió con claridad.') : new Rechazo(r.message);
-  }
-  if (['sent', 'error'].includes(r.post.status)) return resultado(g, r.post);
-  await esperar(video ? 45000 : 15000);
+  const post = await crear(c, red, d, { mode: 'shareNow', schedulingType: 'automatic' });
+  if (['sent', 'error'].includes(post.status)) return resultado(g, post);
+  await esperar(d.formato === 'video' ? 45000 : 15000);
   // Ya está aceptada: un fallo al comprobar no significa que no saldrá.
-  const p = await consultar(g, ESTADO, { i: { id: r.post.id } }).catch(() => null);
-  return resultado(g, { ...(p?.post ?? r.post), id: r.post.id });
+  const p = await consultar(g, ESTADO, { i: { id: post.id } }).catch(() => null);
+  return resultado(g, { ...(p?.post ?? post), id: post.id });
 }

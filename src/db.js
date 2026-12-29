@@ -37,7 +37,7 @@ m.exec(`
     publicacion_id INTEGER NOT NULL REFERENCES publicaciones(id),
     red TEXT NOT NULL, texto TEXT NOT NULL,
     editada INTEGER NOT NULL DEFAULT 0,
-    estado TEXT NOT NULL DEFAULT 'borrador', -- borrador | publicando | publicada | error | incierta
+    estado TEXT NOT NULL DEFAULT 'borrador', -- borrador | programada | publicando | publicada | error | incierta
     via TEXT, enlace TEXT, error TEXT, publicada_en TEXT,
     UNIQUE (publicacion_id, red)
   );
@@ -93,7 +93,9 @@ m.exec(`
 const agregar = (t, columnas) => { const hay = m.columnas(t); for (const [c, tipo] of Object.entries(columnas)) if (!hay.includes(c)) m.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${tipo}`); };
 agregar('publicaciones', { formato: "TEXT NOT NULL DEFAULT 'imagen'", propuesta_id: 'INTEGER', version_de: 'INTEGER', instruccion: 'TEXT', investigacion: 'TEXT', video: 'TEXT', rechazo: 'TEXT' });
 agregar('piezas', { envio: 'TEXT', visual: 'TEXT' }); // número del envío en Buffer; imagen o video propio de esa red
-agregar('consumo', { trabajo: 'TEXT' }); // de qué trabajo es cada llamada
+// Salida programada: cuándo (UTC), la huella de lo que se aprobó, quién y en qué cuenta. Recordatorios pedidos a Buffer para grupos.
+agregar('piezas', { programada: 'TEXT', aprobada: 'TEXT', aprobo: 'TEXT', canal: 'TEXT', recordatorios: "TEXT NOT NULL DEFAULT '[]'" });
+agregar('consumo', { trabajo: 'TEXT', parte: 'TEXT' }); // de qué trabajo es cada llamada y en qué se gastó
 // Por día puede haber una publicación general, una por cada propuesta del plan y las que suba el equipo.
 m.exec(`DROP INDEX IF EXISTS una_por_dia;
   DROP INDEX IF EXISTS una_vigente;
@@ -126,11 +128,15 @@ export function cambiarBase(c, existentes) {
   recuperarTrasReinicio();
   return verBase();
 }
-/** Copia completa en un archivo, aunque se esté usando. */
+/** Copia completa en un archivo, aunque se esté usando. Lo programado va sin programar: si se restaura en otra PC, no sale dos veces. */
 export function copiarEnArchivo(archivo) {
-  if (actual.tipo === 'incluida') return void actual.prepare('VACUUM INTO ?').run(archivo);
+  const incluida = actual.tipo === 'incluida';
+  if (incluida) actual.prepare('VACUUM INTO ?').run(archivo);
   const m = abrir(null, archivo);
-  try { copiar(actual, m); } finally { m.close(); }
+  try {
+    if (!incluida) copiar(actual, m);
+    m.exec(`UPDATE piezas SET estado = 'borrador', programada = NULL, aprobada = NULL, error = 'Estaba programada cuando se hizo el respaldo. Prográmela de nuevo si todavía debe salir.' WHERE estado = 'programada'`);
+  } finally { m.close(); }
 }
 /** Lleva a la base en uso los datos de un archivo de respaldo. */
 export function importarArchivo(archivo) { const m = abrir(null, archivo); try { copiar(m, actual); } finally { m.close(); } }
@@ -163,7 +169,7 @@ export function leerPublicacion(id) {
   p.fuentes = JSON.parse(p.fuentes);
   p.verificacion = JSON.parse(p.verificacion);
   const orden = Object.keys(REDES);
-  p.piezas = db.prepare('SELECT * FROM piezas WHERE publicacion_id = ?').all(id).map((x) => ({ ...x, visual: x.visual ? JSON.parse(x.visual) : null }))
+  p.piezas = db.prepare('SELECT * FROM piezas WHERE publicacion_id = ?').all(id).map((x) => ({ ...x, visual: x.visual ? JSON.parse(x.visual) : null, recordatorios: JSON.parse(x.recordatorios) }))
     .sort((a, b) => orden.indexOf(a.red) - orden.indexOf(b.red));
   return p;
 }
