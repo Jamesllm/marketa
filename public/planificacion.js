@@ -119,7 +119,10 @@ export async function verConsultas({ estado, volver, id }) {
 const ORIGEN = { internet: 'Encontrado en internet', archivo: 'Cargado desde archivo', equipo: 'Registrado por el equipo' };
 const PARTICIPAR = { exponer: 'Conviene exponer', asistir: 'Conviene asistir', 'solo contenido': 'Solo para contenido', 'no participar': 'No conviene participar' };
 const dias = (e) => { const f = (x, o) => new Intl.DateTimeFormat('es-PE', { ...o, timeZone: 'UTC' }).format(new Date(`${x}T12:00:00Z`)); const d = { day: 'numeric' }, m = { day: 'numeric', month: 'short' }; return e.inicio === e.fin ? f(e.inicio, m) : e.inicio.slice(0, 7) === e.fin.slice(0, 7) ? `${f(e.inicio, d)} al ${f(e.fin, m)}` : `${f(e.inicio, m)} al ${f(e.fin, m)}`; };
-let filtro = { texto: '', pasados: false, vista: localStorage.getItem('eventos-vista') === 'tarjetas' ? 'tarjetas' : 'calendario' };
+const ESTADOS = ['confirmado', 'por confirmar', 'no confirmado', 'pospuesto', 'cancelado'], TIPOS = ['feria', 'congreso', 'conferencia', 'seminario', 'webinar', 'taller', 'curso', 'rueda de negocios', 'lanzamiento', 'otro'];
+const horario = (e) => (e.hora ? (e.hora_fin ? `${e.hora} a ${e.hora_fin}` : `Desde las ${e.hora}`) : '');
+const costoDe = (e) => (e.costo ? (e.costo === 'Gratuito' ? e.costo : `Costo: ${e.costo}`) : '');
+let filtro = { texto: '', estado: '', tipo: '', pasados: false, vista: localStorage.getItem('eventos-vista') === 'tarjetas' ? 'tarjetas' : 'calendario' };
 export async function verEventos({ estado, volver }, datos) {
   datos ??= await api('eventos');
   const { eventos, hoy, tarea } = datos, buscando = tarea?.estado === 'en curso', ver = (d) => verEventos({ estado, volver }, d);
@@ -128,19 +131,20 @@ export async function verEventos({ estado, volver }, datos) {
   alTerminar('eventos', buscando, () => avisar(fallo ? `La búsqueda falló. ${tarea.detalle}` : `Búsqueda terminada. ${tarea.detalle}`, fallo));
   const lista = h('div', { className: 'eventos' }), casilla = h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: filtro.pasados, onchange: (ev) => { filtro.pasados = ev.target.checked; pintar(); } }), 'Mostrar pasados');
   const ficha = (e, editar = () => formulario(e, ver)) => h('article', { className: `evento panel ${e.fin < hoy ? 'pasado' : ''}` }, hojaDia(e.inicio),
-    h('div', {}, h('h3', {}, esWeb(e.enlace) ? enlace(e.nombre, e.enlace) : e.nombre), h('p', { className: 'nota' }, [e.fin !== e.inicio ? `Del ${dias(e)} ${e.fin.slice(0, 4)}` : fechaCorta(e.inicio), e.lugar, e.tematica].filter(Boolean).join(' · ')), h('div', { className: 'pildoras' }, h('span', { className: 'pildora' }, led(LUZ[e.estado] ?? 'pend'), mayus(e.estado)), h('span', { className: 'pildora' }, ORIGEN[e.origen])),
+    h('div', {}, h('h3', {}, esWeb(e.enlace) ? enlace(e.nombre, e.enlace) : e.nombre), h('p', { className: 'nota' }, [e.fin !== e.inicio ? `Del ${dias(e)} ${e.fin.slice(0, 4)}` : fechaCorta(e.inicio), horario(e), e.lugar, e.tematica].filter(Boolean).join(' · ')), h('div', { className: 'pildoras' }, h('span', { className: 'pildora' }, led(LUZ[e.estado] ?? 'pend'), mayus(e.estado)), e.fin < hoy && e.estado !== 'cancelado' && h('span', { className: 'pildora' }, 'Finalizado'), e.tipo && h('span', { className: 'pildora' }, mayus(e.tipo)), e.costo && h('span', { className: 'pildora costo' }, costoDe(e)), h('span', { className: 'pildora' }, ORIGEN[e.origen])),
       e.aviso && h('p', { className: 'aviso' }, e.aviso), e.participacion && h('p', {}, h('strong', {}, `${PARTICIPAR[e.participacion]}. `), e.motivo), e.contenido && h('p', {}, h('strong', {}, 'Contenido: '), e.contenido), e.notas && h('p', {}, h('strong', {}, 'Notas: '), e.notas)),
     puede('eventos') && h('button', { className: 'icono', title: 'Editar', onclick: editar, 'aria-label': `Editar ${e.nombre}` }, icono('editar')));
   const abrir = (e) => abrirDialogo('Evento', ficha(e, () => { dialogo.close(); formulario(e, ver); }), h('div', { className: 'acciones' }, cerrarDialogo()));
   const pintar = () => {
-    const t = filtro.texto.toLowerCase(), l = eventos.filter((e) => !t || `${e.nombre} ${e.lugar} ${e.tematica}`.toLowerCase().includes(t)), calendario = filtro.vista === 'calendario';
+    const t = filtro.texto.toLowerCase(), l = eventos.filter((e) => (!t || `${e.nombre} ${e.lugar} ${e.tematica} ${e.tipo} ${e.costo}`.toLowerCase().includes(t)) && (!filtro.estado || e.estado === filtro.estado) && (!filtro.tipo || e.tipo === filtro.tipo)), calendario = filtro.vista === 'calendario';
     casilla.hidden = calendario;
     marcar(filtro.vista);
-    if (calendario) return lista.replaceChildren(...calendarioDe(l.map((e) => ({ ...e, luz: LUZ[e.estado] ?? 'pend', detalle: e.estado })), { hoy, filtro, abrir, ficha, pintar, nombre: 'eventos', vacio: !eventos.length && SIN_EVENTOS }));
+    if (calendario) return lista.replaceChildren(...calendarioDe(l.map((e) => ({ ...e, luz: LUZ[e.estado] ?? 'pend', detalle: [horario(e), e.estado].filter(Boolean).join(', ') })), { hoy, filtro, abrir, ficha, pintar, nombre: 'eventos', vacio: !eventos.length && SIN_EVENTOS }));
     const x = l.filter((e) => filtro.pasados || e.fin >= hoy);
     lista.replaceChildren(x.length ? h('div', { className: 'tarjetas' }, x.map((e) => ficha(e))) : h('p', { className: 'motivo' }, eventos.length ? 'Ningún evento coincide.' : SIN_EVENTOS));
   };
   const { nodo: modos, marcar } = selectorVista('eventos', (v) => { filtro.vista = v; localStorage.setItem('eventos-vista', v); pintar(); });
+  const elegir = (k, texto, l) => h('select', { className: 'corto', 'aria-label': `Filtrar por ${k}`, onchange: (ev) => { filtro[k] = ev.target.value; pintar(); } }, h('option', { value: '' }, texto), l.map((x) => h('option', { value: x, selected: filtro[k] === x }, mayus(x))));
   const archivo = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', hidden: true, onchange: intentar(async (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) await revisarArchivo(f, ver); }) });
   vista.replaceChildren(sinIA(estado) || '',
     buscando ? h('p', { className: 'franja curso', role: 'status' }, giro(), h('span', {}, `Buscando eventos en internet. ${lleva(tarea.inicio)}${textoAvance(tarea.avance)} Se detiene sola si pasa de 8 minutos.`), botonCancelar('eventos', async () => ver(await api('eventos'))))
@@ -148,10 +152,10 @@ export async function verEventos({ estado, volver }, datos) {
     h('div', { className: 'encabezado' }, h('div', {}, h('h1', {}, PAGINAS.eventos), tarea?.fin && !buscando && !fallo && h('p', { className: 'nota' }, `Última búsqueda, ${momento(tarea.fin)}: ${tarea.detalle[0].toLowerCase()}${tarea.detalle.slice(1)}`)),
       h('div', { className: 'acciones' }, puede('ia') && h('button', { disabled: !estado.motor.listo || buscando, onclick: intentar(async () => { await ver(await api('eventos/buscar', 'POST')); avisar('Empezó la búsqueda de eventos.'); }) }, buscando ? giro() : icono('internet'), buscando ? 'Buscando…' : 'Buscar en internet'), puede('eventos') && h('button', { onclick: () => archivo.click() }, icono('subir'), 'Cargar Excel o CSV'), archivo, puede('eventos') && h('button', { className: 'principal', onclick: () => formulario(null, ver) }, icono('agregar'), 'Registrar evento'))),
     h('div', { className: 'filtros' }, h('label', { className: 'buscador' }, icono('buscar'), h('input', { type: 'search', value: filtro.texto, placeholder: 'Filtrar por nombre, ciudad o tema', 'aria-label': 'Filtrar eventos', oninput: (ev) => { filtro.texto = ev.target.value; pintar(); } })),
-      casilla, modos), lista);
+      elegir('estado', 'Todos los estados', ESTADOS), elegir('tipo', 'Todos los tipos', TIPOS), casilla, modos), lista);
   pintar();
 }
-const LUZ = { confirmado: 'ok', cancelado: 'mal' }, SIN_EVENTOS = 'Todavía no hay eventos. Busque en internet, cargue su archivo o registre uno.';
+const LUZ = { confirmado: 'ok', 'no confirmado': 'nada', cancelado: 'mal' }, SIN_EVENTOS = 'Todavía no hay eventos. Busque en internet, cargue su archivo o registre uno.';
 const cerrarDialogo = () => h('button', { type: 'button', onclick: () => dialogo.close() }, 'Cerrar');
 const nombreMes = (m, month = 'long') => mayus(new Intl.DateTimeFormat('es-PE', { month, year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-15T12:00:00Z`)));
 const sumarMes = (m, n) => { const d = new Date(`${m}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
@@ -172,18 +176,21 @@ function calendarioDe(l, { hoy, filtro, abrir, ficha, pintar, nombre, vacio, tod
       celdas.map((f) => {
         const del = l.filter((e) => e.inicio <= f && e.fin >= f), fuera = f.slice(0, 7) !== m;
         return h('div', { className: `cal-celda ${fuera ? 'fuera' : ''} ${f === hoy ? 'hoy' : ''} ${del.length ? 'con' : ''}` }, h('time', { dateTime: f }, Number(f.slice(8))),
-          del.map((e) => h('button', { type: 'button', className: `cal-evento ${e.luz}`, title: `${e.nombre}, ${e.detalle}`, onclick: () => abrir(e) }, led(e.luz), h('span', {}, e.nombre))));
+          del.map((e) => h('button', { type: 'button', className: `cal-evento ${e.luz}`, title: `${e.nombre}, ${e.detalle}`, onclick: () => abrir(e) }, led(e.luz), h('span', {}, e.hora && h('b', {}, `${e.hora} `), e.nombre))));
       })),
     h('div', { className: 'cal-lista' }, delMes.length ? h('div', { className: 'tarjetas' }, delMes.map((e) => ficha(e))) : h('p', { className: 'motivo' }, `Sin ${nombre} este mes.`)),
   ].filter(Boolean);
 }
 function formulario(e, ver) {
   const c = (k, t, type = 'text', props = {}) => { const i = h('input', { type, value: e?.[k] ?? '', ...props }); campos[k] = i; return h('label', { className: 'campo' }, h('span', {}, t), i); }, campos = {};
-  const cuerpo = [c('nombre', 'Nombre', 'text', { required: true, maxLength: 200 }), h('div', { className: 'dos' }, c('inicio', 'Inicio', 'date', { required: true }), c('fin', 'Fin', 'date')), c('lugar', 'Lugar', 'text', { maxLength: 200 }), c('tematica', 'Temática', 'text', { maxLength: 200 }), c('enlace', 'Enlace', 'url', { maxLength: 500 })];
-  campos.estado = h('select', {}, ['confirmado', 'por confirmar', 'pospuesto', 'cancelado'].map((x) => h('option', { value: x, selected: x === (e?.estado ?? 'por confirmar') }, mayus(x))));
+  const cuerpo = [c('nombre', 'Nombre', 'text', { required: true, maxLength: 200 }), h('div', { className: 'dos' }, c('inicio', 'Fecha de inicio', 'date', { required: true }), c('fin', 'Fecha de fin', 'date')), h('div', { className: 'dos' }, c('hora', 'Hora de inicio', 'time'), c('hora_fin', 'Hora de fin', 'time')), c('lugar', 'Lugar', 'text', { maxLength: 200 }), c('tematica', 'Temática', 'text', { maxLength: 200 }), c('enlace', 'Enlace', 'url', { maxLength: 500 })];
+  const costo = c('costo', 'Costo', 'text', { maxLength: 120, placeholder: 'Gratuito, S/ 150 o USD 300' });
+  campos.tipo = h('select', {}, h('option', { value: '' }, 'Sin indicar'), TIPOS.map((x) => h('option', { value: x, selected: x === e?.tipo }, mayus(x))));
+  campos.estado = h('select', {}, ESTADOS.map((x) => h('option', { value: x, selected: x === (e?.estado ?? 'por confirmar') }, mayus(x))));
   campos.notas = h('textarea', { rows: 2, maxLength: 1000, value: e?.notas ?? '' });
   abrirDialogo(e ? 'Editar evento' : 'Registrar evento', h('form', { className: 'formulario', onsubmit: intentar(async () => { const d = await api(e ? `eventos/${e.id}` : 'eventos', e ? 'PUT' : 'POST', Object.fromEntries(Object.entries(campos).map(([k, i]) => [k, i.value]))); dialogo.close(); await ver(d); avisar(e ? 'Evento actualizado' : 'Evento registrado'); }) },
-    cuerpo, h('label', { className: 'campo' }, h('span', {}, 'Estado'), campos.estado), h('label', { className: 'campo' }, h('span', {}, 'Notas'), campos.notas),
+    cuerpo[0], h('div', { className: 'dos' }, h('label', { className: 'campo' }, h('span', {}, 'Tipo'), campos.tipo), h('label', { className: 'campo' }, h('span', {}, 'Estado'), campos.estado)),
+    h('p', { className: 'nota' }, 'Por confirmar: falta averiguarlo. No confirmado: ya se consultó y el organizador no lo asegura.'), cuerpo[1], cuerpo[2], costo, cuerpo.slice(3), h('label', { className: 'campo' }, h('span', {}, 'Notas'), campos.notas),
     h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Guardar'), cancelar(), e && h('button', { type: 'button', className: 'sutil', onclick: intentar(async () => { if (!confirm(`¿Eliminar "${e.nombre}" del calendario? No se puede deshacer.`)) return; const d = await api(`eventos/${e.id}`, 'DELETE'); dialogo.close(); await ver(d); avisar('Evento eliminado'); }) }, 'Eliminar'))));
 }
 async function revisarArchivo(f, ver) {
@@ -192,7 +199,7 @@ async function revisarArchivo(f, ver) {
   const r = await api('eventos/archivo', 'POST', { nombre: f.name, datos, guardar: false }), ya = r.eventos.filter((e) => e.yaEsta).length;
   abrirDialogo(`Revisar ${f.name}`, h('p', {}, `Eventos nuevos: ${r.eventos.length - ya}. Ya registrados, se actualizan sin duplicar: ${ya}.`),
     r.errores.length > 0 && h('div', { className: 'franja' }, h('p', {}, `Filas que no se cargarán: ${r.errores.length}`), r.errores.slice(0, 8).map((x) => h('p', {}, x))),
-    r.eventos.length > 0 && h('ul', { className: 'panel fuentes' }, r.eventos.map((e) => h('li', {}, e.nombre, ' ', h('span', {}, [dias(e), e.inicio.slice(0, 4), e.lugar, e.yaEsta && 'ya registrado'].filter(Boolean).join(', '))))),
+    r.eventos.length > 0 && h('ul', { className: 'panel fuentes' }, r.eventos.map((e) => h('li', {}, e.nombre, ' ', h('span', {}, [dias(e), e.inicio.slice(0, 4), horario(e).toLowerCase(), e.tipo, costoDe(e).toLowerCase(), e.lugar, e.yaEsta && 'ya registrado'].filter(Boolean).join(', '))))),
     h('div', { className: 'acciones' }, h('button', { className: 'principal', disabled: !r.eventos.length, onclick: intentar(async () => { const d = await api('eventos/archivo', 'POST', { nombre: f.name, datos, guardar: true }); dialogo.close(); await ver(d); avisar(`Nuevos: ${d.cuenta.nuevo}. Actualizados: ${d.cuenta.actualizado}. Sin cambios: ${d.cuenta.igual}.`); }) }, 'Cargar al calendario'), cancelar()));
 }
 

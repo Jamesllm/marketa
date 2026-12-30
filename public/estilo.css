@@ -147,7 +147,7 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0}
 .buscador svg{position:absolute;left:12px;top:10px;color:var(--tinta3);pointer-events:none}
 .buscador input{padding-left:36px!important}
 .filtros{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:24px}
-select.corto{width:auto}
+select.corto{width:auto}.filtros .buscador{min-width:min(100%,260px)}
 
 /* Superficies */
 .panel{background:var(--panel);border:1px solid var(--linea);border-radius:12px;box-shadow:var(--sombra)}
@@ -326,6 +326,7 @@ select.corto{width:auto}
 .cal-celda.hoy time{background:var(--acento);color:var(--panel)}
 .cal-evento{justify-content:flex-start;align-items:flex-start;gap:8px;width:100%;min-height:28px;padding:4px 8px;border-color:transparent;border-radius:6px;background:var(--acento-suave);font-size:12px;line-height:16px;font-weight:400;text-align:left;white-space:normal}
 .cal-evento .led{margin-top:5px}.cal-evento span:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.cal-evento b{font-weight:500;font-variant-numeric:tabular-nums}.pildora.costo{height:auto;min-height:24px;padding-block:3px;white-space:normal;overflow-wrap:anywhere}
 .cal-evento.mal span:last-child{text-decoration:line-through}
 .cal-lista{display:none;margin-top:16px}
 .archivo{display:grid;gap:12px}
@@ -532,7 +533,7 @@ dialog h2{font-size:18px;line-height:24px}
   button,.boton{min-height:44px}
   input:not([type=checkbox],[type=file]),select,textarea{min-height:44px;font-size:16px}
   textarea{line-height:24px}
-  .buscador{flex-basis:100%;max-width:none}.buscador svg{top:14px}
+  .buscador{flex-basis:100%;max-width:none}.filtros select.corto{flex:1;min-width:0;padding:0 8px}.buscador svg{top:14px}
   .temas button{width:40px;height:32px;min-height:0}
   button.icono{width:40px;min-height:40px}
   .cabecera,.encabezado{flex-direction:column;gap:12px;margin-bottom:20px}

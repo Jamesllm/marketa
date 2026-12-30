@@ -151,7 +151,7 @@ Cada recomendación cita datos que el servidor comprueba: si la IA cita un dato 
 
 **Cancelar y límites de gasto.** El plan, la búsqueda de eventos, las publicaciones en preparación y las consultas tienen un botón **Cancelar** que corta la conexión con la IA. No se guarda nada de ese trabajo ni se vuelve a lanzar solo; lo que la IA ya consumió sí se cobra. Cada llamada a la IA se detiene sola a los 8 minutos, y cada investigación continúa como máximo 3 veces, con unas 6 búsquedas y 8 páginas. Lo automático va de uno en uno. Los topes están al inicio de `src/motor.js`.
 
-**Excel o CSV de eventos**: la primera fila lleva los títulos. Son obligatorios Nombre y Fecha; también se leen Fecha fin, Lugar, Temática, Enlace, Estado y Notas. Antes de cargar verá qué es nuevo, qué ya estaba y qué filas no se entienden. Lo que cargue el equipo manda sobre lo encontrado en internet.
+**Excel o CSV de eventos**: la primera fila lleva los títulos. Son obligatorios Nombre y Fecha; también se leen Fecha fin, Hora, Hora fin, Tipo, Costo, Lugar, Temática, Enlace, Estado y Notas. El horario puede ir junto, como "09:00 a 18:00". Antes de cargar verá qué es nuevo, qué ya estaba y qué filas no se entienden. Lo que cargue el equipo manda sobre lo encontrado en internet.
 
 **Videos**: verticales de 1080 x 1920, con textos animados y foto real cuando corresponde. No tienen locución ni música.
 

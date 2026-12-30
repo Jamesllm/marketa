@@ -652,7 +652,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     res.json({ cuenta, errores, ...verEventos() });
   });
   app.put('/api/eventos/:id', (req, res) => {
-    const x = eventoDe(req), e = Evento.parse(req.body);
+    const x = eventoDe(req), e = Evento.parse({ tipo: x.tipo, hora: x.hora, hora_fin: x.hora_fin, costo: x.costo, ...req.body }); // una pestaña abierta antes de actualizar no manda los datos nuevos
     sinDuplicar({ ...e, id: x.id });
     guardarEvento(x.id, e);
     db.prepare(`UPDATE eventos SET origen = 'equipo' WHERE id = ?`).run(x.id);

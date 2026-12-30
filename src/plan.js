@@ -93,7 +93,7 @@ ${datos.map((d) => `${d.id} | ${d.fuente} | ${d.desde} a ${d.hasta} | ${d.texto}
 </datos_propios>
 Fuentes sin datos: ${m.filter((x) => !x.datos).map((x) => x.nombre).join(', ') || 'ninguna'}.
 <eventos_proximos>
-${eventos.map((e) => `EV${e.id} | ${e.inicio} a ${e.fin} | ${e.nombre} | ${e.lugar} | ${e.tematica} | ${e.estado}`).join('\n') || 'Ninguno registrado.'}
+${eventos.map((e) => `EV${e.id} | ${e.inicio} a ${e.fin} | ${e.nombre} | ${e.lugar} | ${e.tematica} | ${e.estado}${[e.tipo, e.hora && `desde las ${e.hora}`, e.costo && `costo: ${e.costo}`].filter(Boolean).map((x) => ` | ${x}`).join('')}`).join('\n') || 'Ninguno registrado.'}
 </eventos_proximos>
 <publicado_ultimos_30_dias>
 ${historial(hoy).map((x) => `${x.fecha} | ${x.tema} | ${x.servicio}`).join('\n') || 'Ninguno registrado'}

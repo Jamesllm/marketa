@@ -2,6 +2,14 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.5.0 — 2026-12-30
+
+### Nuevo
+- Eventos con hora de inicio y de fin, tipo (feria, congreso, webinar, taller y otros) y costo. Se ven en las tarjetas, y la hora también en el calendario
+- Estado "No confirmado", además de confirmado, por confirmar, pospuesto y cancelado. Los que ya pasaron se marcan solos como finalizados
+- Filtros por estado y por tipo
+- La búsqueda en internet y la carga de Excel o CSV también traen hora, tipo y costo cuando figuran
+
 ## 1.4.1 — 2026-12-30
 
 ### Correcciones

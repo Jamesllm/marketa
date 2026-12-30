@@ -66,7 +66,7 @@ m.exec(`
   CREATE TABLE IF NOT EXISTS eventos (
     id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, inicio TEXT NOT NULL, fin TEXT NOT NULL,
     lugar TEXT NOT NULL DEFAULT '', tematica TEXT NOT NULL DEFAULT '', enlace TEXT NOT NULL DEFAULT '',
-    estado TEXT NOT NULL DEFAULT 'por confirmar', -- confirmado | por confirmar | pospuesto | cancelado
+    estado TEXT NOT NULL DEFAULT 'por confirmar', -- confirmado | por confirmar | no confirmado | pospuesto | cancelado
     origen TEXT NOT NULL, notas TEXT NOT NULL DEFAULT '', aviso TEXT,
     participacion TEXT, motivo TEXT, contenido TEXT,
     actualizado TEXT NOT NULL DEFAULT (datetime('now'))
@@ -95,6 +95,7 @@ agregar('publicaciones', { formato: "TEXT NOT NULL DEFAULT 'imagen'", propuesta_
 agregar('piezas', { envio: 'TEXT', visual: 'TEXT' }); // número del envío en Buffer; imagen o video propio de esa red
 // Salida programada: cuándo (UTC), la huella de lo que se aprobó, quién y en qué cuenta. Recordatorios pedidos a Buffer para grupos.
 agregar('piezas', { programada: 'TEXT', aprobada: 'TEXT', aprobo: 'TEXT', canal: 'TEXT', recordatorios: "TEXT NOT NULL DEFAULT '[]'" });
+agregar('eventos', { tipo: "TEXT NOT NULL DEFAULT ''", hora: "TEXT NOT NULL DEFAULT ''", hora_fin: "TEXT NOT NULL DEFAULT ''", costo: "TEXT NOT NULL DEFAULT ''" }); // vacío: no se sabe
 agregar('consumo', { trabajo: 'TEXT', parte: 'TEXT' }); // de qué trabajo es cada llamada y en qué se gastó
 // Por día puede haber una publicación general, una por cada propuesta del plan y las que suba el equipo.
 m.exec(`DROP INDEX IF EXISTS una_por_dia;
