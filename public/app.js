@@ -9,7 +9,8 @@ import { cuandoSale, dialogoProgramar, dialogoRecordar } from './salidas.js';
 import { seccionLogo } from './logo.js';
 import { abrirVersion } from './version.js';
 import { seccionBase } from './base-datos.js';
-import { dialogoOtroVisual, dialogoSubir, dialogoPropio } from './contenido.js';
+import { dialogoOtroVisual, dialogoSubir } from './contenido.js';
+import { paginaCrear } from './crear.js';
 import { verPlan, verConsultas, verEventos, verResultados, evidencias } from './planificacion.js';
 
 const TIPOS = { noticia: 'Noticia', consejo: 'Consejo práctico', caso: 'Caso real' };
@@ -21,7 +22,11 @@ let estado, pub, vistaPrevia, red = 'linkedin', reloj, guardando = Promise.resol
 /** Una publicación abierta desde su dirección es parte del Historial. */
 const seccion = (ruta) => (ruta === 'publicaciones' ? 'historial' : ruta);
 /** El título de cada página es siempre el nombre de su opción en el menú. */
-const titulo = () => h('h1', { className: 'titulo' }, PAGINAS[seccion(rutaActual().split('/')[0])]);
+const titulo = () => {
+  const id = seccion(rutaActual().split('/')[0]);
+  return ['hoy', 'historial'].includes(id) && puede('editar') ? h('div', { className: 'encabezado' }, h('h1', {}, PAGINAS[id]), h('div', { className: 'acciones' }, h('a', { className: 'boton', href: '/crear' }, icono('agregar'), 'Crear publicación')))
+    : h('h1', { className: 'titulo' }, PAGINAS[id]);
+};
 
 async function ir() {
   clearTimeout(reloj);
@@ -40,6 +45,7 @@ async function ir() {
     else if (ruta === 'eventos') await verEventos({ estado, volver });
     else if (ruta === 'resultados') await verResultados({ estado });
     else if (ruta === 'historial') await verHistorial();
+    else if (ruta === 'crear') vista.replaceChildren(titulo(), paginaCrear(estado));
     else if (ruta === 'costos') vista.replaceChildren(titulo(), paginaCostos(await api('costos')));
     else if (ruta === 'ajustes') await verAjustes();
     else if (ruta === 'marca') await verMarca();
@@ -102,11 +108,11 @@ function verHoy() {
     h('div', { className: 'partida' }, h('div', {}, h('p', { className: 'meta' }, fechaLarga(estado.fecha)),
     h('h2', { className: 'tema' }, pub?.estado === 'descartada' ? 'Rechazó la publicación de hoy' : 'Todavía no hay publicación para hoy'),
     h('p', { className: 'motivo' }, 'La IA busca noticias del sector, elige un tema, escribe los textos, diseña la imagen y verifica las fuentes. Nada se publica sin su confirmación.')),
-    puede('ia', 'editar') && h('form', { className: 'panel', onsubmit: intentar(async () => { await api('generar', 'POST', { indicacion: indicacion.value, formato: formato.value }); await ir(); avisar('Empezó la preparación. Puede seguir usando la web.'); }) },
+    puede('ia') && h('form', { className: 'panel', onsubmit: intentar(async () => { await api('generar', 'POST', { indicacion: indicacion.value, formato: formato.value }); await ir(); avisar('Empezó la preparación. Puede seguir usando la web.'); }) },
       puede('ia') && h('label', { className: 'campo' }, h('span', {}, 'Tema o indicación (opcional)'), indicacion),
       puede('ia') && h('label', { className: 'campo' }, h('span', {}, 'Formato'), formato),
       puede('ia') && notaEstimado(formato, (f) => api(`estimacion?formato=${f}`)),
-      h('div', { className: 'acciones' }, puede('ia') && h('button', { className: 'principal', disabled: !estado.motor.listo }, 'Generar publicación'), puede('editar') && h('button', { type: 'button', onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))))));
+      h('div', { className: 'acciones' }, puede('ia') && h('button', { className: 'principal', disabled: !estado.motor.listo }, 'Generar publicación'))))));
 }
 
 
@@ -368,7 +374,7 @@ function confirmarDescarte() {
 async function verHistorial() {
   const l = await api('publicaciones');
   const E = { generando: 'Generando', error: 'Falló', descartada: 'Rechazada', reemplazada: 'Reemplazada', cancelada: 'Cancelada' };
-  vista.replaceChildren(h('div', { className: 'encabezado' }, h('h1', {}, PAGINAS.historial), puede('editar') && h('div', { className: 'acciones' }, h('button', { onclick: () => dialogoPropio(estado) }, icono('subir'), 'Usar mi propio contenido'))),
+  vista.replaceChildren(titulo(),
     l.length ? h('div', { className: 'panel' }, h('table', { className: 'tabla' },
       h('thead', {}, h('tr', {}, ['Fecha', 'Tema', 'Servicio', 'Estado'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, l.map((p) => h('tr', {}, h('td', { className: 'fecha' }, p.fecha.split('-').reverse().join('/')),

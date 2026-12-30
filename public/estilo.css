@@ -472,6 +472,8 @@ dialog h2{font-size:18px;line-height:24px}
 .simple{padding:24px;display:grid;gap:16px}
 .simple ul.panel{max-height:40vh;overflow:auto}
 .conf{display:grid;grid-template:"previa titulo" auto "previa acciones" 1fr/400px minmax(0,1fr)}
+.red-sin-archivo{display:grid;place-items:center;align-content:center;gap:8px;aspect-ratio:1;background:var(--alzado);color:var(--tinta3);font-size:13px}.red.vertical .red-sin-archivo{height:100%;aspect-ratio:auto;background:#1d1d1f;color:#c7c7cc}
+.crear>.formulario{padding:24px}.crear .redes{padding:8px;overflow-x:auto}.sin-previa{padding:24px}
 .salidas{list-style:none;margin:0;padding:0;display:grid;gap:8px}.salidas li{display:flex;align-items:center;gap:12px}
 .salidas button{flex:1;min-width:0;height:auto;min-height:44px;padding:8px 12px;justify-content:flex-start;text-align:left;gap:10px}.salidas button span{display:grid;min-width:0}.salidas small{color:var(--tinta3);font-weight:400;white-space:normal}
 .salidas button[aria-pressed=true]{border-color:var(--acento)}

@@ -116,6 +116,8 @@ test('el equipo crea varias publicaciones propias sin IA, y la automática del d
   const q = leerPublicacion(a.j.id); assert.equal(q.estado, 'lista'); assert.equal(q.piezas.length, 2); assert.ok(q.verificacion.every((v) => v.resultado === 'POR CONFIRMAR'));
   assert.equal(toca(new Date(`${ahoraLima().fecha}T23:30:00-05:00`)), false);
   assert.equal((await pedir(`/api/piezas/${q.piezas[0].id}/publicar`, { huella: 'x', modo: 'red' })).s, 409);
+  const c = await pedir('/api/propias', { ...d, textos: { facebook: 'Texto para Facebook' } });
+  assert.equal(c.s, 201, c.j.error); assert.deepEqual(Object.fromEntries(leerPublicacion(c.j.id).piezas.map((p) => [p.red, p.texto])), { linkedin: 'Texto del equipo', facebook: 'Texto para Facebook' });
   const n = db.prepare('SELECT count(*) n FROM publicaciones').get().n;
   assert.equal((await pedir('/api/propias', { ...d, redes: ['youtube'] })).s, 409); assert.equal((await pedir('/api/propias', { ...d, datos: 'AAAA' })).s, 400);
   assert.equal(db.prepare('SELECT count(*) n FROM publicaciones').get().n, n);

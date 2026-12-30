@@ -17,7 +17,7 @@ export function h(tag, props = {}, ...hijos) {
 export const sesion = { yo: null };
 export const puede = (...l) => l.some((p) => sesion.yo?.permisos.includes(p));
 /** Cada página tiene su dirección: /plan, /eventos, /publicaciones/12. */
-export const PAGINAS = { hoy: 'Hoy', plan: 'Plan', consultas: 'Consultas', eventos: 'Eventos', resultados: 'Resultados', historial: 'Historial', costos: 'Costos', marca: 'Marca', ajustes: 'Ajustes', usuarios: 'Usuarios', auditoria: 'Auditoría', publicaciones: 'Historial' };
+export const PAGINAS = { hoy: 'Hoy', crear: 'Crear', plan: 'Plan', consultas: 'Consultas', eventos: 'Eventos', resultados: 'Resultados', historial: 'Historial', costos: 'Costos', marca: 'Marca', ajustes: 'Ajustes', usuarios: 'Usuarios', auditoria: 'Auditoría', publicaciones: 'Historial' };
 export const ruta = () => location.pathname.replace(/^\/|\/$/g, '') || 'hoy';
 export function navegar(a) {
   if (a === location.pathname) return;

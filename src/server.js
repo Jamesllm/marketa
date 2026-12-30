@@ -63,7 +63,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.use(express.static(path.join(RAIZ, 'public')));
   // Cada página tiene su dirección; todas abren la misma aplicación, que muestra la que toca o pide la clave.
   const pagina = (req, res) => res.sendFile(path.join(RAIZ, 'public/index.html'));
-  app.get(/^\/(hoy|plan|consultas|eventos|resultados|historial|marca|costos|ajustes|usuarios|auditoria|publicaciones)(\/\d+)?\/?$/, pagina);
+  app.get(/^\/(hoy|crear|plan|consultas|eventos|resultados|historial|marca|costos|ajustes|usuarios|auditoria|publicaciones)(\/\d+)?\/?$/, pagina);
   app.get('/logo', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(rutaLogo() ?? path.join(RAIZ, 'public/icono.svg')); });
 
   // Los intentos se cuentan por dirección, para que alguien de fuera no deje sin entrar al equipo.
@@ -219,7 +219,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.get('/api/estado', async (req, res) => {
     const hoy = deHoy(), pedida = hoy.find((x) => x.id === Number(req.query.p)) ?? hoy[0];
     res.json({ fecha: ahoraLima().fecha, yo: { ...req.yo, rolNombre: ROLES[req.yo.rol].nombre }, motor: { nombre: motor.nombre, ...(await estadoMotor()) }, ajustes: leerAjustes(), proxima: proxima(), pendientes: pendientes(),
-      servicios: SERVICIOS, redes: Object.entries(REDES).map(([k, v]) => ({ id: k, nombre: v.nombre, conectada: estaConectada(k) })),
+      servicios: SERVICIOS, redes: Object.entries(REDES).map(([k, v]) => ({ id: k, nombre: v.nombre, formatos: formatosDe(k), conectada: estaConectada(k) })),
       hoy: pedida ? presentar(leerPublicacion(pedida.id)) : null, deHoy: hoy.map(({ id, estado, tema, propuesta_id }) => ({ id, estado, tema: tema ?? (propuesta_id ? leerPropuesta(propuesta_id).tema : null) })) });
   });
   app.get('/api/publicaciones', (req, res) => {
@@ -335,6 +335,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   /** Una publicación hecha por el equipo: no usa la IA. Pasa por la misma confirmación que las demás. */
   app.post('/api/propias', conArchivo, async (req, res) => {
     const d = z.object({ ...Archivo, tema: z.string().trim().min(3, 'Escriba el tema.').max(200), servicio: z.enum(['', ...SERVICIOS]).default(''), texto: z.string().trim().min(1, 'Escriba el texto.').max(3000),
+      textos: z.record(z.string(), z.string().trim().max(3000)).default({}), // el de cada red, si son distintos
       redes: z.array(z.enum(Object.keys(REDES))).min(1, 'Elija al menos una red.'), propuesta: z.number().int().optional() }).parse(req.body);
     const propuesta = d.propuesta ? leerPropuesta(d.propuesta) : null, { fecha: hoy } = ahoraLima(), fecha = propuesta?.fecha > hoy ? propuesta.fecha : hoy;
     if (d.propuesta && propuesta?.estado !== 'propuesta') throw fallo(409, 'Esa propuesta ya no está disponible.');
@@ -347,7 +348,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
       const q = db.prepare('INSERT INTO piezas (publicacion_id, red, texto, editada) VALUES (?, ?, ?, 1)');
       db.exec('BEGIN');
       try {
-        for (const red of redes) q.run(id, red, d.texto);
+        for (const red of redes) q.run(id, red, d.textos[red] || d.texto);
         actualizar(id, { estado: 'lista', paso: null, formato: m.formato, tema: d.tema, servicio: d.servicio || (propuesta?.servicio ?? ''), alt: d.alt, carpeta, video: m.formato === 'video' ? { propio: true, segundos: m.segundos } : null,
           verificacion: [{ punto: 'Contenido del equipo', resultado: 'POR CONFIRMAR', confirmado: false, sustento: 'Lo escribió el equipo. La IA no lo investigó ni lo verificó: confirme datos, cifras y fuentes, y que no nombra clientes ni promete resultados.' }, puntoPropio(m, redes)] });
         db.exec('COMMIT');

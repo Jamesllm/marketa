@@ -4,10 +4,10 @@ import { icono } from './iconos.js';
 import { marcaRed } from './marcas.js';
 
 const TIPOS = 'image/png,image/jpeg,image/webp,video/mp4';
-const campo = (t, x, ayuda) => h('label', { className: 'campo' }, h('span', {}, t), x, ayuda && h('small', { className: 'nota' }, ayuda));
+export const campo = (t, x, ayuda) => h('label', { className: 'campo' }, h('span', {}, t), x, ayuda && h('small', { className: 'nota' }, ayuda));
 
 /** Elegir o soltar un archivo, con vista previa antes de enviarlo. */
-function selectorArchivo() {
+export function selectorArchivo(alElegir = () => {}) {
   let elegido = null, url;
   const muestra = h('div', { className: 'archivo-muestra', hidden: true }), nombre = h('strong', {}, 'Elija un archivo o suéltelo aquí');
   const poner = (f) => {
@@ -16,6 +16,7 @@ function selectorArchivo() {
     if (f.size > (f.type === 'video/mp4' ? 100e6 : 25e6)) return avisar(f.type === 'video/mp4' ? 'El video pesa más de 100 MB.' : 'La imagen pesa más de 25 MB.', true);
     elegido = f; URL.revokeObjectURL(url); url = URL.createObjectURL(f); nombre.textContent = f.name; muestra.hidden = false;
     muestra.replaceChildren(f.type === 'video/mp4' ? h('video', { src: url, controls: true, muted: true }) : h('img', { src: url, alt: 'Archivo elegido' }));
+    alElegir(f, url);
   };
   const entrada = h('input', { type: 'file', accept: TIPOS, 'aria-label': 'Imagen o video', onchange: (ev) => poner(ev.target.files[0]) });
   const zona = h('label', { className: 'archivo-zona' }, icono('subir', 20), nombre, h('span', { className: 'nota' }, 'Imagen PNG, JPG o WebP, o video MP4 de hasta 100 MB'), entrada);
@@ -73,8 +74,8 @@ export function dialogoSubir(pub, pieza, alListo) {
     h('div', { className: 'acciones' }, h('button', { className: 'principal' }, 'Subir archivo'), cancelar())));
 }
 
-/** Publicación hecha por el equipo, para hoy o en lugar de una propuesta del plan. */
-export function dialogoPropio(estado, propuesta = null) {
+/** Contenido del equipo en lugar de una propuesta del plan. Para una desde cero está la página Crear. */
+export function dialogoPropio(estado, propuesta) {
   const archivo = selectorArchivo(), tema = h('input', { required: true, minLength: 3, maxLength: 200, value: propuesta?.tema ?? '' });
   const servicio = h('select', {}, h('option', { value: '' }, 'Sin indicar'), estado.servicios.map((s) => h('option', { value: s, selected: s === propuesta?.servicio }, s)));
   const texto = h('textarea', { rows: 6, required: true, maxLength: 3000 }), alt = h('input', { required: true, minLength: 3, maxLength: 300 });

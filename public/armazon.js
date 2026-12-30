@@ -4,11 +4,11 @@ import { pieVersion } from './version.js';
 import { pieCuenta } from './usuarios.js';
 
 const GRUPOS = [
-  ['Trabajo', ['hoy', 'plan', 'consultas', 'eventos', 'resultados']],
+  ['Trabajo', ['hoy', 'crear', 'plan', 'consultas', 'eventos', 'resultados']],
   ['Control', ['historial', 'costos', 'marca', 'ajustes', 'usuarios', 'auditoria']],
 ].map(([t, l]) => [t, l.map((id) => [id, PAGINAS[id]])]); // el mismo nombre que titula cada página
 /** Páginas que no son para todos. */
-export const EXIGE = { marca: ['marca'], costos: ['ajustes', 'admin'], ajustes: ['ajustes', 'admin'], usuarios: ['admin'], auditoria: ['admin'] };
+export const EXIGE = { crear: ['editar'], marca: ['marca'], costos: ['ajustes', 'admin'], ajustes: ['ajustes', 'admin'], usuarios: ['admin'], auditoria: ['admin'] };
 const visibles = () => GRUPOS.map(([t, l]) => [t, l.filter(([id]) => !EXIGE[id] || puede(...EXIGE[id]))]);
 const TEMAS = [['sistema', 'Tema del sistema'], ['claro', 'Tema claro'], ['oscuro', 'Tema oscuro']];
 const EN_BARRA = ['hoy', 'plan', 'consultas', 'eventos'];

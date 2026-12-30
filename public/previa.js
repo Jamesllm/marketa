@@ -16,8 +16,10 @@ const ENLACE = { instagram: /(#[\p{L}\d_]+)/u, otras: /(#[\p{L}\d_]+|https?:\/\/
 const conEnlaces = (texto, red) => texto.split(ENLACE[red] ?? ENLACE.otras).map((t, i) => (i % 2 ? h('span', { className: 'enl' }, t) : t));
 
 function medio(pub, { red, visual }) {
-  if (visual.formato !== 'video') return h('img', { src: `/imagen/${pub.id}?red=${red}&v=${visual.v}`, alt: visual.alt });
-  const v = h('video', { src: `/video/${pub.id}?red=${red}&v=${visual.v}`, playsInline: true, muted: true, preload: 'metadata', 'aria-label': visual.alt });
+  // `local`: un archivo que todavía no se envía al servidor, en la página Crear.
+  if (visual.local === null) return h('div', { className: 'red-sin-archivo' }, icono('subir', 24), 'Suba una imagen o un video');
+  if (visual.formato !== 'video') return h('img', { src: visual.local ?? `/imagen/${pub.id}?red=${red}&v=${visual.v}`, alt: visual.alt });
+  const v = h('video', { src: visual.local ?? `/video/${pub.id}?red=${red}&v=${visual.v}`, playsInline: true, muted: true, preload: 'metadata', 'aria-label': visual.alt });
   const b = h('button', { type: 'button', 'aria-label': 'Reproducir o pausar el video', onclick: () => (v.paused ? v.play() : v.pause()) }, h('span', {}, icono('reproducir', 24)));
   const caja = h('div', { className: 'reproductor' }, v, b);
   for (const e of ['play', 'pause', 'ended']) v.addEventListener(e, () => caja.classList.toggle('andando', !v.paused && !v.ended));

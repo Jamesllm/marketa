@@ -2,6 +2,13 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.4.0 — 2026-12-29
+
+### Nuevo
+- Crear: página propia en el menú para hacer una publicación desde cero, sin IA. Suba su imagen o video, elija las redes y escriba el texto; la vista previa de cada red cambia mientras escribe
+- Un texto distinto para cada red, si lo desea
+- Botón "Crear publicación" siempre visible en Hoy y en Historial
+
 ## 1.3.0 — 2026-12-28
 
 ### Nuevo

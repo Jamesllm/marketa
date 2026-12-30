@@ -135,6 +135,7 @@ Abra http://127.0.0.1:4310. El servidor debe estar encendido para generar a la h
 | Pantalla | Para qué sirve |
 |---|---|
 | Hoy | Revisar, corregir, pedir otra versión, rechazar o publicar lo del día |
+| Crear | Hacer una publicación propia desde cero: archivo, texto y redes, con vista previa |
 | Plan | Qué publicar en la semana, en qué red y formato, con sus evidencias. Incluye temas para anuncios de Meta |
 | Consultas | Preguntar al agente, por ejemplo "¿Qué me recomiendas publicar esta semana?" |
 | Eventos | Calendario de ferias y congresos: búsqueda en internet, carga de Excel o CSV y registro manual |
@@ -168,7 +169,7 @@ Cada red puede llevar su propia imagen o video. En una publicación lista, **Gen
 
 Los archivos de cada red quedan en `redes/<red>` dentro de la carpeta de la publicación, y los anteriores, en `anteriores`. La imagen general sale también en horizontal (`web.jpg`) para la web y X.
 
-**Usar mi propio contenido** (en Hoy sin publicación, en Historial y en cada propuesta del plan) crea una publicación con el texto y el archivo del equipo, sin IA. En todos los casos hay que confirmar el cambio en la verificación antes de publicar.
+**Crear** hace una publicación desde cero con el archivo y el texto del equipo, sin IA: muestra cómo queda en cada red mientras se escribe y permite un texto distinto para cada una. En el plan, **Usar mi contenido** hace lo mismo a partir de una propuesta. En todos los casos hay que confirmar el cambio en la verificación antes de publicar.
 
 Si prefiere no usar una clave, instale la CLI de Anthropic (https://github.com/anthropics/anthropic-cli/releases) y ejecute `ant auth login` en esta PC: la web usará esa sesión.
 
