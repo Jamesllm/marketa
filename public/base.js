@@ -35,13 +35,38 @@ export function avisar(t, malo = false) {
   tAviso = setTimeout(() => { a.hidePopover(); a.textContent = ''; }, malo ? 10000 : 6000);
 }
 
+const PARTE = 768 * 1024;
+const enviar = (ruta, metodo, body, mas) => fetch(`/api/${ruta}`, metodo === 'GET' ? {} : { method: metodo, headers: { 'Content-Type': 'application/json', ...mas }, body })
+  .catch(() => { throw new Error('No hay conexión con el servidor.'); });
+/** Lo que pesa más de 900 KB viaja en partes: los servidores web suelen rechazar pedidos grandes. */
+async function enPartes(todo) {
+  const { id } = await api('partes', 'POST'), total = Math.ceil(todo.size / PARTE);
+  let n = 0;
+  const llevar = async () => {
+    while (n < total) {
+      const i = n++, parte = todo.slice(i * PARTE, (i + 1) * PARTE);
+      const mandar = async () => leer(await enviar(`partes/${id}?n=${i}`, 'POST', parte, { 'Content-Type': 'application/octet-stream' }));
+      await mandar().catch(mandar); // una parte perdida se repite una vez
+    }
+  };
+  await Promise.all([llevar(), llevar(), llevar()]);
+  return { 'X-Partes': `${id}:${total}` };
+}
+/** Si no llega JSON, respondió otro programa que está delante de Marketa, o se cortó. */
+async function leer(r) {
+  const j = await r.text().then(JSON.parse).catch(() => null);
+  if (!j) throw new Error(r.status === 413 ? 'El archivo pesa más de lo que acepta su servidor web (nginx o similar).' : 'Se cortó la respuesta del servidor. Recargue la página y revise cómo quedó antes de repetirlo.');
+  if ((!r.ok || j.fallo) && r.status !== 401 && !j.cambiar) throw new Error(j.error || 'Algo falló en el servidor.');
+  return j;
+}
 export async function api(ruta, metodo = 'GET', cuerpo) {
-  const r = await fetch(`/api/${ruta}`, metodo === 'GET' ? {} : { method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo ?? {}) })
-    .catch(() => { throw new Error('No hay conexión con el servidor.'); });
-  const j = await r.json().catch(() => ({}));
+  let body = JSON.stringify(cuerpo ?? {}), mas;
+  if (body.length > 900000) { mas = await enPartes(new Blob([body])); body = '{}'; }
+  const r = await enviar(ruta, metodo, body, mas);
+  if (metodo !== 'GET' && !['entrar', 'salir', 'partes'].includes(ruta)) window.dispatchEvent(new Event('cambio'));
+  const j = await leer(r);
   if (r.status === 401 && ruta !== 'entrar') { window.dispatchEvent(new Event('sin-sesion')); throw Object.assign(new Error('Inicie sesión.'), { silencio: true }); }
   if (j.cambiar) { window.dispatchEvent(new Event('clave-temporal')); throw Object.assign(new Error(j.error), { silencio: true }); }
-  if (metodo !== 'GET' && !['entrar', 'salir'].includes(ruta)) window.dispatchEvent(new Event('cambio'));
   if (!r.ok) throw new Error(j.error || 'Algo falló en el servidor.');
   return j;
 }

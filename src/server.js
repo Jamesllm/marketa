@@ -24,11 +24,12 @@ import { enTrabajo, cancelar, avance, hayTrabajos, Cancelado } from './trabajos.
 import { VERSION, cambiosLocales, conBoton, estadoActualizacion, pedirActualizacion, versionesNuevas } from './sistema.js';
 import { INVITADOS, PERMISOS, ROLES, cambiarClave, crearSesiones, crearUsuario, entrar, guardarUsuario, hayUsuarios, leerUsuario, listarUsuarios, restablecer, suClave } from './usuarios.js';
 import { SOLA, TIPOS, anotar, reglaDe, registroDe, verAuditoria } from './auditoria.js';
+import { jsonGrande, mantenerViva, rutasPartes } from './partes.js';
 import { iniciarProgramador, proxima } from './programador.js';
 
 const fallo = (status, m) => Object.assign(new Error(m), { status });
 
-export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red(), probar = probarRed, medir = refrescar, publicar = publicarEnRed, comprobar = comprobarEnvio, recordar = recordarEnGrupo, estaConectada = (r) => !!viaDe(r), opcionesGenerar = {} }) {
+export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red(), probar = probarRed, medir = refrescar, publicar = publicarEnRed, comprobar = comprobarEnvio, recordar = recordarEnGrupo, estaConectada = (r) => !!viaDe(r), opcionesGenerar = {}, latido = 15000 }) {
   const app = express();
   const vence = 12 * 36e5, sesiones = crearSesiones(vence);
   /** Hay que identificarse: con usuario y contraseña o, mientras no haya usuarios, con la clave de acceso. */
@@ -53,7 +54,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     // Sin clave solo se atiende a esta PC, incluso si otra web apunta su dominio a 127.0.0.1.
     if (!protegida() && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return next(fallo(403, 'Acceso solo desde esta PC.'));
     // Exigir JSON impide que un formulario de otra web dispare acciones.
-    if (req.path.startsWith('/api/') && req.method !== 'GET' && !req.is('application/json')) return next(fallo(415, 'Se esperaba JSON.'));
+    if (req.path.startsWith('/api/') && req.method !== 'GET' && !req.is(req.path.startsWith('/api/partes/') ? 'application/octet-stream' : 'application/json')) return next(fallo(415, 'Se esperaba JSON.'));
     next();
   });
   app.get('/api/salud', (req, res) => res.json({ ok: true }));
@@ -102,6 +103,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     if (['GET', 'HEAD'].includes(req.method)) return next();
     const regla = reglaDe(req);
     if (regla.permiso && !yo.permisos.includes(regla.permiso)) return next(fallo(403, regla.permiso === 'admin' ? 'Solo un administrador puede hacer esto.' : `No tiene permiso para esto: ${PERMISOS[regla.permiso][0].toLowerCase()}. Pídalo a un administrador.`));
+    mantenerViva(req, res, latido);
     const enviar = res.json.bind(res);
     res.json = (r) => {
       if (res.statusCode < 400) { const x = registroDe(regla, req.body, r); if (x) anotar(req.yo, x, ipDe(req)); }
@@ -110,6 +112,8 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
     next();
   });
   const soloAdmin = (req, res, next) => next(req.yo.permisos.includes('admin') ? undefined : fallo(403, 'Solo un administrador puede ver esto.'));
+
+  rutasPartes(app);
 
   // --- Usuarios y auditoría ---
   const Clave = z.string().min(10, 'La contraseña necesita 10 caracteres o más.').max(200);
@@ -321,7 +325,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
         (x) => (avisos[x]?.length ? { ...r.punto, sustento: `${r.punto.sustento} Revise también: ${avisos[x].join(' ')}` } : r.punto)));
     } finally { fs.rmSync(temporal, { recursive: true, force: true }); }
   });
-  const conArchivo = express.json({ limit: '150mb' });
+  const conArchivo = jsonGrande(150);
   const Archivo = { datos: z.string().min(1, 'Elija un archivo.'), alt: z.string().trim().min(3, 'Describa la imagen o el video en una frase.').max(300) };
   app.post('/api/publicaciones/:id/archivo', conArchivo, async (req, res) => {
     const d = z.object({ ...Archivo, red: Red, todas: Todas }).parse(req.body), { p } = destinos(req.params.id, d.red), temporal = carpetaTemporal(p.carpeta), en = (r) => path.join(temporal, r);
@@ -638,7 +642,7 @@ export function crearApp({ motor, acceso = accesoGuardado, enMarcha = acceso.red
   app.get('/api/eventos', (req, res) => res.json(verEventos()));
   app.post('/api/eventos', (req, res) => { const e = Evento.parse(req.body); sinDuplicar(e); crearEvento(e, 'equipo'); res.status(201).json(verEventos()); });
   app.post('/api/eventos/buscar', async (req, res) => { await lanzarEventos(); res.status(202).json(verEventos()); });
-  app.post('/api/eventos/archivo', express.json({ limit: '8mb' }), async (req, res) => {
+  app.post('/api/eventos/archivo', jsonGrande(8), async (req, res) => {
     const d = z.object({ nombre: z.string().max(260), datos: z.string(), guardar: z.boolean() }).parse(req.body);
     const { eventos, errores } = await leerArchivo(d.nombre, Buffer.from(d.datos, 'base64'));
     if (!d.guardar) { const l = todos(); return res.json({ errores, eventos: eventos.map((e) => ({ ...e, yaEsta: duplicadoDe(e, l)?.nombre ?? null })) }); }

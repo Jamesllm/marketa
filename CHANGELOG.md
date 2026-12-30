@@ -2,6 +2,13 @@
 
 Cada versión publicada toma sus notas de este archivo. La web las muestra en «Versión y novedades».
 
+## 1.4.1 — 2026-12-30
+
+### Correcciones
+- "Algo falló en el servidor" al subir un video o una imagen de más de 1 MB cuando Marketa está detrás de nginx u otro proxy: ahora los archivos viajan en partes pequeñas
+- El mismo mensaje al publicar un video, que tarda más de lo que el proxy espera: la conexión se mantiene activa hasta que la red responde
+- Si aun así se corta la respuesta, la página vuelve a leer cómo quedó la publicación, para no enviarla dos veces, y el mensaje dice qué pasó
+
 ## 1.4.0 — 2026-12-29
 
 ### Nuevo

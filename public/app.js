@@ -135,9 +135,21 @@ function verAvance() {
 
 const pendientes = () => pub.verificacion.filter((v) => v.resultado !== 'APROBADO' && !v.confirmado).length;
 
+/** Mientras una red está recibiendo la publicación, se le pregunta a Marketa cómo va. No consulta a Buffer. */
+function vigilarEnvio() {
+  clearTimeout(reloj);
+  const enviando = (p) => p.piezas.filter((x) => x.estado === 'publicando').map((x) => x.id).join(), antes = enviando(pub);
+  if (!antes) return;
+  reloj = setTimeout(async () => {
+    await guardando.catch(() => {});
+    const n = await api(`publicaciones/${pub.id}`).catch(() => null);
+    if (dialogo.open || !n || enviando(n) === antes) return vigilarEnvio();
+    pub = n; verPublicacion();
+  }, 5000);
+}
 function verPublicacion() {
   const vigente = pub.estado === 'lista';
-  seguir();
+  seguir(); vigilarEnvio();
   if (pub.estado === 'generando') return verAvance();
   if (!pub.piezas.length) return vista.replaceChildren(titulo(), h('div', { className: 'vacio' }, h('p', { className: 'meta' }, fechaLarga(pub.fecha)), h('h2', { className: 'tema' }, pub.tema || 'No se completó'), h('p', { className: 'motivo' }, pub.error)));
   if (!pub.piezas.some((x) => x.red === red)) red = pub.piezas[0].red;
@@ -282,6 +294,7 @@ function pintarEditor() {
     : x.estado === 'programada' ? [h('p', { className: 'sale' }, icono('reloj'), h('span', {}, h('strong', {}, `Sale sola: ${cuandoSale(x.programada)}`), `Hora de Perú${cuentaDe(x)}. La aprobó ${x.aprobo}.`)),
       puede('publicar') && h('button', { onclick: intentar(async () => { pub = await api(`piezas/${x.id}/desprogramar`, 'POST'); verPublicacion(); avisar(`Ya no saldrá sola en ${x.nombre}.`); }) }, 'Quitar programación'), recordar]
     : [recordar, x.enlace && h('a', { className: 'boton', href: x.enlace, target: '_blank', rel: 'noopener' }, icono('abrir'), `Ver en ${x.nombre}`),
+      x.estado === 'publicando' && h('p', { className: 'nota' }, giro(), ` Enviando a ${x.nombre}. Puede tardar unos minutos; esta página se actualiza sola.`),
       x.estado === 'publicada' && h('span', { className: 'nota' }, x.via === 'manual' ? 'La publicó una persona a mano.' : 'Publicada desde esta web.')];
 
   $('#editor').replaceChildren(
@@ -334,7 +347,10 @@ function confirmarPublicacion(id) {
   const x = pub.piezas.find((p) => p.id === id), s = salidaDe(x), web = x.red === 'directus', listo = s.conectada;
   const enviar = (modo) => intentar(async () => {
     if (modo === 'red') $('.conf-acciones').append(h('p', { className: 'nota', role: 'status' }, `Enviando a ${x.nombre} y esperando su respuesta. Puede tardar unos minutos; no cierre esta página.`));
-    try { pub = await api(`piezas/${x.id}/publicar`, 'POST', { huella: x.huella, modo, ...(modo === 'red' && s.canal && { canal: s.canal }) }); } finally { dialogo.close(); }
+    try { pub = await api(`piezas/${x.id}/publicar`, 'POST', { huella: x.huella, modo, ...(modo === 'red' && s.canal && { canal: s.canal }) }); } catch (e) {
+      pub = await api(`publicaciones/${pub.id}`).catch(() => pub); verPublicacion(); // pudo salir aunque se cortara la respuesta
+      throw e;
+    } finally { dialogo.close(); }
     verPublicacion();
     const y = pub.piezas.find((p) => p.id === id);
     avisar(y.estado === 'publicada' ? (modo === 'red' ? web ? 'Artículo creado en Directus.' : `Publicado en ${y.nombre}.` : 'Marcada como publicada.') : y.error, y.estado !== 'publicada');

@@ -87,6 +87,7 @@ const ACCIONES = [
   ['POST', 'sistema/actualizar', 'admin', 'ajustes', 'Pidió actualizar Marketa'],
   ['POST', 'usuarios', 'admin', 'usuarios', 'Creó un usuario', ({ r }) => con(r.usuario.usuario, r.usuario.rolNombre)],
   ['PUT', 'usuarios/(\\d+)', 'admin', 'usuarios', ({ b, r, de }) => ['Editó un usuario', con(de, r.usuario.rolNombre, !b.activo && 'desactivado', b.restablecer && 'clave restablecida')]],
+  ['POST', 'partes(?:/[^/]+)?', null, 'contenido', () => null],
   ['POST', 'mi/clave', null, 'usuarios', 'Cambió su contraseña'],
   ['POST', 'salir', null, 'sesion', 'Cerró su sesión'],
 ].map(([metodo, ruta, permiso, tipo, accion, detalle, junta]) => ({ metodo, ruta: new RegExp(`^/api/${ruta}$`), permiso, tipo, accion, detalle, junta }));
